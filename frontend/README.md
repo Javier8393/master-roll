@@ -1,73 +1,24 @@
-# React + TypeScript + Vite
+# Master Roll · frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+React 19 + TypeScript + Vite 6 + Tailwind CSS 4. Puesta en marcha, pruebas y arquitectura general en el [README principal](../README.md).
 
-Currently, two official plugins are available:
+## Scripts
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+| Comando | Qué hace |
+|---|---|
+| `pnpm dev` | Servidor de desarrollo; reenvía `/api`, `/admin` y `/static` a `MR_BACKEND_URL` (por defecto `http://127.0.0.1:8000`) |
+| `pnpm lint` · `pnpm typecheck` | ESLint y TypeScript |
+| `pnpm test` | Vitest: reglas de la vista previa y cliente HTTP (refresco de tokens, errores) |
+| `pnpm build` | Comprobación de tipos y build de producción en `dist/` |
+| `pnpm e2e` | Playwright contra servidores ya arrancados (`E2E_BASE_URL`, `E2E_DATABASE_URL`; ver README principal) |
 
-## React Compiler
+## Estructura de `src/`
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+- `api/client.ts`: instancia de Axios, tokens, refresco ante un 401 y `parseError` (formato `{detail, fields}` de la API).
+- `api/services.ts`: llamadas tipadas por recurso (personajes, campañas, usuarios). Las páginas usan esto en lugar de construir URLs.
+- `api/types.ts`: tipos de las respuestas.
+- `auth/AuthContext.tsx`: sesión; solo se cierra si el servidor rechaza el token de refresco.
+- `lib/useApi.ts` (lecturas con estados de carga/error) y `lib/useAction.ts` (mutaciones con mensaje de resultado).
+- `lib/rules.ts`: copia de las reglas para la vista previa; el backend recalcula y manda.
 
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-```
-
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
-
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
-
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-```
+En producción, `VITE_API_URL` apunta al backend si no comparte origen con el frontend.

@@ -40,7 +40,7 @@ export default function Dashboard() {
           <Link to="/personajes/nuevo" className="btn-primary">+ Nuevo personaje</Link>
         </div>
         {characters.loading && <Spinner />}
-        {characters.error && <ErrorState message={characters.error} onRetry={characters.reload} />}
+        {characters.error && <ErrorState message={characters.error} onRetry={characters.retry} />}
         {characters.data?.length === 0 && (
           <EmptyState title="Aún no tienes personajes" action={<Link to="/personajes/nuevo" className="btn-primary">Crear el primero</Link>}>
             Elige raza y oficio, reparte 10 puntos y empieza a jugar.
@@ -57,7 +57,7 @@ export default function Dashboard() {
           <Link to="/campanas" className="btn-ghost">Ver todas</Link>
         </div>
         {campaigns.loading && <Spinner />}
-        {campaigns.error && <ErrorState message={campaigns.error} onRetry={campaigns.reload} />}
+        {campaigns.error && <ErrorState message={campaigns.error} onRetry={campaigns.retry} />}
         {campaigns.data?.length === 0 && <EmptyState title="No participas en ninguna campaña">Busca una en Campañas y únete con uno de tus personajes.</EmptyState>}
         <ul className="grid gap-3 sm:grid-cols-2">
           {campaigns.data?.map((c) => (

@@ -36,10 +36,3 @@ export function maxHp(lines: { total: number; code: string }[]): number {
 export function pointsLeft(allocated: Record<number, number>, total = STARTING_POINTS): number {
   return total - Object.values(allocated).reduce((sum, v) => sum + v, 0)
 }
-
-export function hpTone(current: number, max: number): 'ok' | 'warn' | 'danger' {
-  const ratio = max ? current / max : 0
-  if (ratio > 0.5) return 'ok'
-  if (ratio > 0.2) return 'warn'
-  return 'danger'
-}

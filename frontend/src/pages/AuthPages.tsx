@@ -55,9 +55,8 @@ export function LoginPage() {
       await login(username, password)
       navigate(from, { replace: true })
     } catch (err) {
-      // SimpleJWT answers 401 with an English message: show our own.
-      const status = (err as { response?: { status?: number } }).response?.status
-      setError(status === 401 ? 'Usuario o contraseña incorrectos.' : parseError(err).message)
+      // The API answers wrong credentials with "Usuario o contraseña incorrectos.".
+      setError(parseError(err).message)
     } finally {
       setBusy(null)
     }

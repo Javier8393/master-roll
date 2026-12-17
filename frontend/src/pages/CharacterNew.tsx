@@ -1,7 +1,8 @@
 import { useMemo, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { api, parseError } from '../api/client'
-import type { Character, Gender, Job, Race, Stat } from '../api/types'
+import { parseError } from '../api/client'
+import { characters } from '../api/services'
+import type { Gender, Job, Race, Stat } from '../api/types'
 import StatAllocator from '../components/StatAllocator'
 import { ErrorState, Field, PageHeader, Spinner } from '../components/ui'
 import { maxHp, pointsLeft, previewStats, STARTING_POINTS } from '../lib/rules'
@@ -9,11 +10,16 @@ import { useApi } from '../lib/useApi'
 
 const STEPS = ['Identidad', 'Raza', 'Oficio', 'Puntos'] as const
 
+/** Step that shows each field, to send the user back to the right place on errors. */
+const FIELD_STEP: Record<string, number> = { name: 0, gender: 0, age: 0, race: 1, job: 2, allocations: 3 }
+
 export default function CharacterNew() {
   const navigate = useNavigate()
-  const stats = useApi<Stat[]>('/stats/')
-  const races = useApi<Race[]>('/races/')
-  const jobs = useApi<Job[]>('/jobs/')
+  // Only active content: admins would otherwise get inactive and non-playable entries too.
+  const stats = useApi<Stat[]>('/stats/?active=1')
+  const races = useApi<Race[]>('/races/?active=1')
+  const jobs = useApi<Job[]>('/jobs/?active=1')
+  const playableRaces = useMemo(() => (races.data ?? []).filter((r) => r.playable), [races.data])
   const [step, setStep] = useState(0)
   const [identity, setIdentity] = useState({ name: '', gender: 'female' as Gender, age: '' })
   const [raceId, setRaceId] = useState<number | null>(null)
@@ -23,7 +29,7 @@ export default function CharacterNew() {
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
-  const race = races.data?.find((r) => r.id === raceId)
+  const race = playableRaces.find((r) => r.id === raceId)
   const job = jobs.data?.find((j) => j.id === jobId)
   const lines = useMemo(() => previewStats(stats.data ?? [], race, job, allocated), [stats.data, race, job, allocated])
   const hp = maxHp(lines.map((l) => ({ code: l.stat.code, total: l.total })))
@@ -31,7 +37,7 @@ export default function CharacterNew() {
 
   if (stats.loading || races.loading || jobs.loading) return <Spinner />
   const loadError = stats.error ?? races.error ?? jobs.error
-  if (loadError) return <ErrorState message={loadError} onRetry={() => { stats.reload(); races.reload(); jobs.reload() }} />
+  if (loadError) return <ErrorState message={loadError} onRetry={stats.retry ?? races.retry ?? jobs.retry ? () => { stats.reload(); races.reload(); jobs.reload() } : undefined} />
 
   function validateIdentity() {
     const e: Record<string, string> = {}
@@ -56,20 +62,24 @@ export default function CharacterNew() {
     setBusy(true)
     setSubmitError(null)
     try {
-      const { data } = await api.post<Character>('/characters/', {
+      if (raceId === null || jobId === null) return
+      const created = await characters.create({
         name: identity.name.trim(),
         gender: identity.gender,
         age: Number(identity.age),
         race: raceId,
         job: jobId,
-        allocations: Object.entries(allocated).filter(([, v]) => v > 0).map(([stat, value]) => ({ stat: Number(stat), value })),
+        allocated,
       })
-      navigate(`/personajes/${data.id}`, { state: { created: true } })
+      navigate(`/personajes/${created.id}`, { state: { created: true } })
     } catch (err) {
       const { message, fields } = parseError(err)
-      setSubmitError(message)
+      // Show the first field error on its own step, next to the field.
+      const firstStep = Math.min(...Object.keys(fields).map((f) => FIELD_STEP[f] ?? STEPS.length - 1))
+      const fieldMessages = Object.values(fields)
+      setSubmitError(fieldMessages.length ? fieldMessages.join(' ') : message)
       setErrors(fields)
-      if (fields.name || fields.age) setStep(0)
+      if (Number.isFinite(firstStep)) setStep(firstStep)
     } finally {
       setBusy(false)
     }
@@ -107,8 +117,8 @@ export default function CharacterNew() {
               </Field>
             </fieldset>
           )}
-          {step === 1 && <Picker legend="Elige una raza" items={races.data ?? []} selected={raceId} onSelect={setRaceId} skill="racial_skill" error={errors.race} />}
-          {step === 2 && <Picker legend="Elige un oficio" items={jobs.data ?? []} selected={jobId} onSelect={setJobId} skill="job_skill" error={errors.job} />}
+          {step === 1 && <Picker legend="Elige una raza" items={playableRaces} selected={raceId} onSelect={setRaceId} ability={(r) => r.racial_skill} error={errors.race} />}
+          {step === 2 && <Picker legend="Elige un oficio" items={jobs.data ?? []} selected={jobId} onSelect={setJobId} ability={(j) => j.job_skill} error={errors.job} />}
           {step === 3 && (
             <fieldset>
               <legend className="text-xl font-display">Reparte {STARTING_POINTS} puntos</legend>
@@ -150,12 +160,12 @@ export default function CharacterNew() {
   )
 }
 
-function Picker<T extends Race | Job>({ legend, items, selected, onSelect, skill, error }: {
+function Picker<T extends Race | Job>({ legend, items, selected, onSelect, ability: getAbility, error }: {
   legend: string
   items: T[]
   selected: number | null
   onSelect: (id: number) => void
-  skill: 'racial_skill' | 'job_skill'
+  ability: (item: T) => string
   error?: string
 }) {
   return (
@@ -165,7 +175,7 @@ function Picker<T extends Race | Job>({ legend, items, selected, onSelect, skill
       <div className="grid gap-3 sm:grid-cols-2">
         {items.map((item) => {
           const checked = item.id === selected
-          const ability = (item as unknown as Record<string, string>)[skill]
+          const ability = getAbility(item)
           return (
             <label key={item.id} className={`cursor-pointer rounded-xl border p-4 transition has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-gold-400 ${checked ? 'border-gold-400 bg-gold-400/10' : 'border-night-600 hover:border-night-600 hover:bg-night-800'}`}>
               <input type="radio" name={legend} className="sr-only" checked={checked} onChange={() => onSelect(item.id)} />

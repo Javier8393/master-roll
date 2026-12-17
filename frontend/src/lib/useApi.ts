@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState } from 'react'
-import { api, parseError } from '../api/client'
+import { api, isRetryable, parseError } from '../api/client'
 
 interface State<T> {
   key: string | null
   data: T | null
   error: string | null
+  /** False for 4xx errors (e.g. not found): retrying would give the same answer. */
+  retryable: boolean
 }
 
 /**
@@ -13,7 +15,7 @@ interface State<T> {
  */
 export function useApi<T>(url: string | null) {
   const [version, setVersion] = useState(0)
-  const [state, setState] = useState<State<T>>({ key: null, data: null, error: null })
+  const [state, setState] = useState<State<T>>({ key: null, data: null, error: null, retryable: false })
   const key = url ? `${url}#${version}` : null
 
   useEffect(() => {
@@ -21,9 +23,11 @@ export function useApi<T>(url: string | null) {
     const controller = new AbortController()
     api
       .get<T>(url, { signal: controller.signal })
-      .then((res) => setState({ key, data: res.data, error: null }))
+      .then((res) => setState({ key, data: res.data, error: null, retryable: false }))
       .catch((err) => {
-        if (!controller.signal.aborted) setState((s) => ({ key, data: s.data, error: parseError(err).message }))
+        if (controller.signal.aborted) return
+        const error = parseError(err)
+        setState((s) => ({ key, data: s.data, error: error.message, retryable: isRetryable(error) }))
       })
     return () => controller.abort()
   }, [url, key])
@@ -33,5 +37,14 @@ export function useApi<T>(url: string | null) {
     setState((s) => ({ ...s, data: typeof update === 'function' ? (update as (prev: T | null) => T | null)(s.data) : update }))
   }, [])
 
-  return { data: state.data, error: state.key === key ? state.error : null, loading: key !== null && state.key !== key, reload, setData }
+  const current = state.key === key
+  return {
+    data: state.data,
+    error: current ? state.error : null,
+    loading: key !== null && !current,
+    /** reload, or undefined when retrying makes no sense (pass it straight to ErrorState). */
+    retry: current && state.retryable ? reload : undefined,
+    reload,
+    setData,
+  }
 }

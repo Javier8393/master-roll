@@ -1,36 +1,42 @@
-import { useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
-import { api, parseError } from '../api/client'
-import type { CampaignDetail as Detail, Character, Participant } from '../api/types'
-import { Badge, EmptyState, ErrorState, Meter, PageHeader, Spinner } from '../components/ui'
+import { useState, type FormEvent } from 'react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { parseError } from '../api/client'
+import { campaigns, type CampaignInput } from '../api/services'
+import type { CampaignDetail as Detail, CampaignEvent, Character, Participant } from '../api/types'
+import { Badge, EmptyState, ErrorState, Field, Meter, PageHeader, Spinner } from '../components/ui'
 import { DIFFICULTY, hpBarTone } from '../lib/display'
+import { useAction } from '../lib/useAction'
 import { useApi } from '../lib/useApi'
 
-const EVENT_ICON: Record<string, string> = { joined: '➕', left: '➖', damage: '🗡️', heal: '✨', experience: '⭐', level_up: '🏆' }
+const EVENT_ICON: Record<CampaignEvent['kind'], string> = { joined: '➕', left: '➖', damage: '🗡️', heal: '✨', experience: '⭐', level_up: '🏆' }
+
+type Run = (action: () => Promise<unknown>, ok: string) => void
 
 export default function CampaignDetail() {
   const { id } = useParams()
+  const navigate = useNavigate()
   const campaign = useApi<Detail>(`/campaigns/${id}/`)
   const mine = useApi<Character[]>('/characters/')
-  const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null)
+  const { message, setMessage, run: runAction } = useAction()
+  const [editing, setEditing] = useState(false)
 
   if (campaign.loading && !campaign.data) return <Spinner />
-  if (campaign.error || !campaign.data) return <ErrorState message={campaign.error ?? 'No encontrada'} onRetry={campaign.reload} />
+  if (campaign.error || !campaign.data) return <ErrorState message={campaign.error ?? 'No encontrada'} onRetry={campaign.retry} />
   const c = campaign.data
   const participantIds = new Set(c.participants.map((p) => p.id))
   const myInside = (mine.data ?? []).filter((ch) => participantIds.has(ch.id))
   const myOutside = (mine.data ?? []).filter((ch) => !participantIds.has(ch.id))
 
-  async function run(action: () => Promise<unknown>, ok: string) {
-    setMessage(null)
-    try {
-      await action()
-      setMessage({ text: ok, ok: true })
+  const run: Run = async (action, ok) => {
+    if (await runAction(action, ok)) {
       campaign.reload()
       mine.reload()
-    } catch (err) {
-      setMessage({ text: parseError(err).message, ok: false })
     }
+  }
+
+  async function close() {
+    if (!window.confirm(`¿Cerrar «${c.name}»? Dejará de aparecer en la lista de campañas.`)) return
+    if (await runAction(() => campaigns.close(c.id), null)) navigate('/campanas')
   }
 
   return (
@@ -38,7 +44,23 @@ export default function CampaignDetail() {
       <PageHeader eyebrow={c.is_master ? 'Tu campaña · panel del máster' : `Máster: ${c.master_name}`} title={c.name} back={{ to: '/campanas', label: 'Campañas' }}>
         <Badge tone={DIFFICULTY[c.difficulty].tone}>{DIFFICULTY[c.difficulty].label}</Badge>
         <Badge>{c.participants.length}/{c.max_characters} plazas</Badge>
+        {c.can_manage && (
+          <>
+            <button type="button" className="btn-ghost" aria-expanded={editing} onClick={() => setEditing((v) => !v)}>{editing ? 'Cancelar edición' : 'Editar campaña'}</button>
+            <button type="button" className="btn-ghost text-ember-500" onClick={close}>Cerrar campaña</button>
+          </>
+        )}
       </PageHeader>
+      {editing && (
+        <CampaignSettings
+          campaign={c}
+          onSaved={(name) => {
+            setEditing(false)
+            setMessage({ text: `Campaña «${name}» actualizada.`, ok: true })
+            campaign.reload()
+          }}
+        />
+      )}
       {c.description && <p className="-mt-4 mb-8 max-w-3xl text-slate-300">{c.description}</p>}
       <div aria-live="polite">
         {message && (
@@ -65,7 +87,7 @@ export default function CampaignDetail() {
                   <Meter label="Experiencia" value={p.experience} max={p.xp_to_next_level} tone="bg-arcane-400" compact />
                 </div>
                 {p.current_hp === 0 && <p className="mt-2 text-xs font-semibold text-ember-500">Inconsciente</p>}
-                {c.is_master && <MasterControls campaignId={c.id} participant={p} run={run} />}
+                {c.can_manage && <MasterControls campaignId={c.id} participant={p} run={run} />}
               </li>
             ))}
           </ul>
@@ -78,36 +100,18 @@ export default function CampaignDetail() {
             {myInside.map((ch) => (
               <div key={ch.id} className="mt-3 flex items-center justify-between gap-2">
                 <Link to={`/personajes/${ch.id}`} className="text-gold-300 underline">{ch.name}</Link>
-                <button type="button" className="btn-ghost" onClick={() => run(() => api.post(`/campaigns/${c.id}/leave/`, { character: ch.id }), `${ch.name} abandona la campaña.`)}>Abandonar</button>
+                <button type="button" className="btn-ghost" onClick={() => run(() => campaigns.leave(c.id, ch.id), `${ch.name} abandona la campaña.`)}>Abandonar</button>
               </div>
             ))}
             {myOutside.length > 0 && c.participants.length < c.max_characters && (
-              <JoinForm options={myOutside} onJoin={(chId, name) => run(() => api.post(`/campaigns/${c.id}/join/`, { character: chId }), `${name} se une a la campaña.`)} />
+              // The key resets the selection when the list changes (e.g. after joining).
+              <JoinForm key={myOutside.map((o) => o.id).join()} options={myOutside} onJoin={(chId, name) => run(() => campaigns.join(c.id, chId), `${name} se une a la campaña.`)} />
             )}
             {mine.data?.length === 0 && <p className="mt-2 text-sm text-slate-400"><Link className="text-gold-300 underline" to="/personajes/nuevo">Crea un personaje</Link> para unirte.</p>}
             {c.participants.length >= c.max_characters && myOutside.length > 0 && <p className="mt-2 text-sm text-slate-400">La campaña está completa.</p>}
           </section>
 
-          <section className="card p-5" aria-labelledby="log">
-            <h2 id="log" className="text-lg">Diario de campaña</h2>
-            {c.events.length === 0 ? (
-              <p className="mt-2 text-sm text-slate-400">Sin actividad todavía.</p>
-            ) : (
-              <ol className="mt-3 space-y-2.5 text-sm">
-                {c.events.map((e) => (
-                  <li key={e.id} className="flex gap-2">
-                    <span aria-hidden="true">{EVENT_ICON[e.kind]}</span>
-                    <span>
-                      <span className="text-slate-200">{e.message}</span>
-                      <time className="block text-xs text-slate-500" dateTime={e.created_at}>
-                        {new Date(e.created_at).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' })}
-                      </time>
-                    </span>
-                  </li>
-                ))}
-              </ol>
-            )}
-          </section>
+          <CampaignLog key={`${c.id}-${c.events_total}`} campaignId={c.id} first={c.events} total={c.events_total} />
         </aside>
       </div>
     </>
@@ -121,7 +125,7 @@ function JoinForm({ options, onJoin }: { options: Character[]; onJoin: (id: numb
       className="mt-4 flex gap-2"
       onSubmit={(e) => {
         e.preventDefault()
-        const ch = options.find((o) => o.id === Number(selected))
+        const ch = options.find((o) => o.id === selected)
         if (ch) onJoin(ch.id, ch.name)
       }}
     >
@@ -134,20 +138,125 @@ function JoinForm({ options, onJoin }: { options: Character[]; onJoin: (id: numb
   )
 }
 
-function MasterControls({ campaignId, participant, run }: { campaignId: number; participant: Participant; run: (a: () => Promise<unknown>, ok: string) => void }) {
+function CampaignSettings({ campaign, onSaved }: { campaign: Detail; onSaved: (name: string) => void }) {
+  const [form, setForm] = useState<CampaignInput>({
+    name: campaign.name,
+    description: campaign.description,
+    difficulty: campaign.difficulty,
+    max_characters: campaign.max_characters,
+  })
+  const [errors, setErrors] = useState<Record<string, string>>({})
+  const [busy, setBusy] = useState(false)
+
+  async function submit(e: FormEvent) {
+    e.preventDefault()
+    setBusy(true)
+    setErrors({})
+    try {
+      const saved = await campaigns.update(campaign.id, form)
+      onSaved(saved.name)
+    } catch (err) {
+      const { message, fields } = parseError(err)
+      setErrors({ ...fields, form: message })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <form onSubmit={submit} className="card mb-8 grid gap-4 p-5 sm:grid-cols-2" noValidate aria-label="Editar campaña">
+      <div className="sm:col-span-2">
+        <Field id="e-name" label="Nombre" error={errors.name}>
+          <input id="e-name" className="input" maxLength={80} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+        </Field>
+      </div>
+      <div className="sm:col-span-2">
+        <Field id="e-desc" label="Descripción" error={errors.description}>
+          <textarea id="e-desc" className="input min-h-24 py-2" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
+        </Field>
+      </div>
+      <Field id="e-diff" label="Dificultad">
+        <select id="e-diff" className="input" value={form.difficulty} onChange={(e) => setForm({ ...form, difficulty: e.target.value as CampaignInput['difficulty'] })}>
+          {Object.entries(DIFFICULTY).map(([value, d]) => <option key={value} value={value}>{d.label}</option>)}
+        </select>
+      </Field>
+      <Field id="e-max" label="Plazas" error={errors.max_characters}>
+        <input id="e-max" type="number" min={Math.max(1, campaign.participants.length)} max={12} className="input" value={form.max_characters} onChange={(e) => setForm({ ...form, max_characters: Number(e.target.value) })} />
+      </Field>
+      {errors.form && <p role="alert" className="text-sm text-ember-500 sm:col-span-2">{errors.form}</p>}
+      <div className="sm:col-span-2">
+        <button className="btn-primary" disabled={busy}>{busy ? 'Guardando…' : 'Guardar cambios'}</button>
+      </div>
+    </form>
+  )
+}
+
+function CampaignLog({ campaignId, first, total }: { campaignId: number; first: CampaignEvent[]; total: number }) {
+  const [older, setOlder] = useState<CampaignEvent[]>([])
+  const [page, setPage] = useState(1)
+  const [error, setError] = useState<string | null>(null)
+  const events = [...first, ...older]
+
+  async function loadMore() {
+    setError(null)
+    try {
+      const next = await campaigns.events(campaignId, page + 1)
+      setOlder((prev) => [...prev, ...next.results])
+      setPage((p) => p + 1)
+    } catch (err) {
+      setError(parseError(err).message)
+    }
+  }
+
+  return (
+    <section className="card p-5" aria-labelledby="log">
+      <h2 id="log" className="text-lg">Diario de campaña</h2>
+      {events.length === 0 ? (
+        <p className="mt-2 text-sm text-slate-400">Sin actividad todavía.</p>
+      ) : (
+        <ol className="mt-3 space-y-2.5 text-sm">
+          {events.map((e) => (
+            <li key={e.id} className="flex gap-2">
+              <span aria-hidden="true">{EVENT_ICON[e.kind]}</span>
+              <span>
+                <span className="text-slate-200">{e.message}</span>
+                <time className="block text-xs text-slate-500" dateTime={e.created_at}>
+                  {new Date(e.created_at).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' })}
+                </time>
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
+      {error && <p role="alert" className="mt-3 text-sm text-ember-500">{error}</p>}
+      {events.length < total && (
+        <button type="button" className="btn-ghost mt-4 w-full" onClick={loadMore}>
+          Ver entradas anteriores ({total - events.length})
+        </button>
+      )}
+    </section>
+  )
+}
+
+function MasterControls({ campaignId, participant, run }: { campaignId: number; participant: Participant; run: Run }) {
   const [amount, setAmount] = useState('10')
   const n = Number(amount)
   const valid = Number.isInteger(n) && n > 0
-  const base = `/campaigns/${campaignId}/characters/${participant.id}`
   const inputId = `amount-${participant.id}`
+  const remove = () => {
+    if (window.confirm(`¿Retirar a ${participant.name} de la campaña?`)) {
+      run(() => campaigns.removeParticipant(campaignId, participant.id), `${participant.name} ya no está en la campaña.`)
+    }
+  }
   return (
     <div className="mt-4 border-t border-night-700 pt-3">
       <label htmlFor={inputId} className="text-xs text-slate-400">Cantidad para {participant.name}</label>
       <div className="mt-1 flex flex-wrap gap-2">
         <input id={inputId} className="input w-20" inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value.replace(/\D/g, ''))} />
-        <button type="button" className="btn-ghost text-ember-500" disabled={!valid} onClick={() => run(() => api.post(`${base}/hp/`, { kind: 'damage', amount: n }), `Daño aplicado a ${participant.name}.`)}>Daño</button>
-        <button type="button" className="btn-ghost text-moss-500" disabled={!valid} onClick={() => run(() => api.post(`${base}/hp/`, { kind: 'heal', amount: n }), `${participant.name} recupera vida.`)}>Curar</button>
-        <button type="button" className="btn-ghost text-arcane-400" disabled={!valid} onClick={() => run(() => api.post(`${base}/experience/`, { amount: n }), `${participant.name} gana ${n} XP.`)}>XP</button>
+        <button type="button" className="btn-ghost text-ember-500" disabled={!valid} onClick={() => run(() => campaigns.changeHp(campaignId, participant.id, 'damage', n), `Daño aplicado a ${participant.name}.`)}>Daño</button>
+        <button type="button" className="btn-ghost text-moss-500" disabled={!valid} onClick={() => run(() => campaigns.changeHp(campaignId, participant.id, 'heal', n), `${participant.name} recupera vida.`)}>Curar</button>
+        <button type="button" className="btn-ghost text-arcane-400" disabled={!valid} onClick={() => run(() => campaigns.grantExperience(campaignId, participant.id, n), `${participant.name} gana ${n} XP.`)}>XP</button>
+        <button type="button" className="btn-ghost text-slate-400" onClick={remove} aria-label={`Retirar a ${participant.name} de la campaña`}>Retirar</button>
       </div>
     </div>
   )

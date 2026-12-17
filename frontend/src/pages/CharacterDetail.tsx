@@ -1,12 +1,14 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
-import { api, parseError } from '../api/client'
-import type { Character } from '../api/types'
+import { parseError } from '../api/client'
+import { characters } from '../api/services'
+import type { Character, Gender } from '../api/types'
 import { useAuth } from '../auth/AuthContext'
 import StatAllocator from '../components/StatAllocator'
-import { Badge, ErrorState, Meter, PageHeader, Spinner } from '../components/ui'
+import { Badge, ErrorState, Field, Meter, PageHeader, Spinner } from '../components/ui'
 import { maxHp } from '../lib/rules'
 import { hpBarTone } from '../lib/display'
+import { useAction } from '../lib/useAction'
 import { useApi } from '../lib/useApi'
 
 export default function CharacterDetail() {
@@ -14,10 +16,10 @@ export default function CharacterDetail() {
   const { user } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
-  const { data: character, error, loading, reload, setData } = useApi<Character>(`/characters/${id}/`)
+  const { data: character, error, loading, retry, setData } = useApi<Character>(`/characters/${id}/`)
   const [extra, setExtra] = useState<Record<number, number>>({})
-  const [busy, setBusy] = useState(false)
-  const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(
+  const [editing, setEditing] = useState(false)
+  const { message, setMessage, busy, run } = useAction(
     (location.state as { created?: boolean } | null)?.created ? { text: 'Personaje creado.', ok: true } : null,
   )
 
@@ -35,44 +37,46 @@ export default function CharacterDetail() {
   )
 
   if (loading) return <Spinner />
-  if (error || !character) return <ErrorState message={error ?? 'No encontrado'} onRetry={reload} />
+  if (error || !character) return <ErrorState message={error ?? 'No encontrado'} onRetry={retry} />
 
   const isOwner = character.owner === user?.username
   const left = character.stat_points_available - spending
   const previewMax = maxHp(lines.map((l) => ({ code: l.stat.code, total: l.total })))
 
-  async function spend() {
-    setBusy(true)
-    setMessage(null)
-    try {
-      const { data } = await api.post<Character>(`/characters/${character!.id}/spend-points/`, {
-        allocations: Object.entries(extra).filter(([, v]) => v > 0).map(([stat, value]) => ({ stat: Number(stat), value })),
-      })
-      setData(data)
+  const current = character
+
+  function spend() {
+    run(async () => {
+      setData(await characters.spendPoints(current.id, extra))
       setExtra({})
-      setMessage({ text: 'Puntos asignados.', ok: true })
-    } catch (err) {
-      setMessage({ text: parseError(err).message, ok: false })
-    } finally {
-      setBusy(false)
-    }
+    }, 'Puntos asignados.')
   }
 
   async function retire() {
-    if (!window.confirm(`¿Retirar a ${character!.name}? Saldrá de todas sus campañas.`)) return
-    try {
-      await api.delete(`/characters/${character!.id}/`)
-      navigate('/personajes')
-    } catch (err) {
-      setMessage({ text: parseError(err).message, ok: false })
-    }
+    if (!window.confirm(`¿Retirar a ${current.name}? Saldrá de todas sus campañas.`)) return
+    if (await run(() => characters.retire(current.id), null)) navigate('/personajes')
   }
 
   return (
     <>
       <PageHeader eyebrow={`${character.race_name} · ${character.job_name}`} title={character.name} back={{ to: '/personajes', label: 'Personajes' }}>
-        {isOwner && <button type="button" className="btn-ghost" onClick={retire}>Retirar personaje</button>}
+        {isOwner && (
+          <>
+            <button type="button" className="btn-ghost" aria-expanded={editing} onClick={() => setEditing((v) => !v)}>{editing ? 'Cancelar edición' : 'Editar datos'}</button>
+            <button type="button" className="btn-ghost" onClick={retire}>Retirar personaje</button>
+          </>
+        )}
       </PageHeader>
+      {editing && (
+        <IdentityForm
+          character={character}
+          onSaved={(saved) => {
+            setData(saved)
+            setEditing(false)
+            setMessage({ text: 'Datos guardados.', ok: true })
+          }}
+        />
+      )}
       {message && (
         <p role="status" className={`mb-6 rounded-xl border px-4 py-3 text-sm ${message.ok ? 'border-moss-500/40 text-moss-500' : 'border-ember-500/40 text-ember-500'}`}>
           {message.text}
@@ -142,5 +146,46 @@ export default function CharacterDetail() {
         </section>
       </div>
     </>
+  )
+}
+
+function IdentityForm({ character, onSaved }: { character: Character; onSaved: (c: Character) => void }) {
+  const [form, setForm] = useState({ name: character.name, gender: character.gender, age: String(character.age) })
+  const [errors, setErrors] = useState<Record<string, string>>({})
+  const [busy, setBusy] = useState(false)
+
+  async function submit(e: FormEvent) {
+    e.preventDefault()
+    setBusy(true)
+    setErrors({})
+    try {
+      onSaved(await characters.update(character.id, { name: form.name.trim(), gender: form.gender, age: Number(form.age) }))
+    } catch (err) {
+      const { message, fields } = parseError(err)
+      setErrors({ ...fields, form: message })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <form onSubmit={submit} className="card mb-6 grid gap-4 p-5 sm:grid-cols-3" noValidate aria-label="Editar datos del personaje">
+      <Field id="edit-name" label="Nombre" error={errors.name}>
+        <input id="edit-name" className="input" maxLength={60} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+      </Field>
+      <Field id="edit-gender" label="Género" error={errors.gender}>
+        <select id="edit-gender" className="input" value={form.gender} onChange={(e) => setForm({ ...form, gender: e.target.value as Gender })}>
+          <option value="female">Femenino</option>
+          <option value="male">Masculino</option>
+        </select>
+      </Field>
+      <Field id="edit-age" label="Edad" error={errors.age}>
+        <input id="edit-age" className="input" inputMode="numeric" value={form.age} onChange={(e) => setForm({ ...form, age: e.target.value.replace(/\D/g, '') })} />
+      </Field>
+      {errors.form && <p role="alert" className="text-sm text-ember-500 sm:col-span-3">{errors.form}</p>}
+      <div className="sm:col-span-3">
+        <button className="btn-primary" disabled={busy}>{busy ? 'Guardando…' : 'Guardar'}</button>
+      </div>
+    </form>
   )
 }

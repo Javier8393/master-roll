@@ -6,9 +6,16 @@ import path from 'node:path'
 const SHOTS = process.env.E2E_SCREENSHOTS
 const backend = path.resolve(import.meta.dirname, '../../backend')
 
+const database = process.env.E2E_DATABASE_URL
+if (!database) throw new Error('Define E2E_DATABASE_URL: la base de datos de la API que se prueba (se restauran sus datos de demo).')
+
 test.beforeEach(() => {
-  // Every test starts from the same demo data.
-  execSync(`${process.env.E2E_PYTHON ?? '.venv/bin/python'} manage.py seed_demo`, { cwd: backend, stdio: 'ignore' })
+  // Every test starts from the same demo data. seed_demo only touches the demo accounts.
+  execSync(`${process.env.E2E_PYTHON ?? '.venv/bin/python'} manage.py seed_demo`, {
+    cwd: backend,
+    stdio: 'ignore',
+    env: { ...process.env, DATABASE_URL: database, DEMO_MODE: 'True' },
+  })
 })
 
 function watchConsole(page: Page) {
@@ -134,10 +141,15 @@ test('player cannot see the master panel and admin can manage users', async ({ p
 
   await demoLogin(page, 'Administrador')
   await page.getByRole('link', { name: 'Administración' }).click()
-  const bruno = page.getByRole('row').filter({ hasText: 'bruno' })
-  await bruno.getByLabel('is_master de bruno').check()
+  await page.getByRole('checkbox', { name: 'Máster de bruno' }).check()
   await expect(page.getByText('bruno actualizado.')).toBeVisible()
+  // Every permission is reachable on mobile too.
+  await expect(page.getByRole('checkbox', { name: 'Activo de bruno' })).toBeInViewport({ ratio: 0 })
   await shot(page, '06-admin')
+  // The React page has its own path: reloading does not land on Django admin.
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Administración' })).toBeVisible()
+  await expect(page.getByRole('link', { name: /Django admin/ })).toHaveAttribute('href', '/admin/')
 })
 
 test('compendium explains the rules', async ({ page }) => {
@@ -157,4 +169,78 @@ test('the layout does not overflow horizontally', async ({ page }) => {
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
     expect(overflow, url).toBeLessThanOrEqual(0)
   }
+})
+
+test('the session survives a reload after the access token expires', async ({ page }) => {
+  await demoLogin(page, 'Jugadora')
+  await page.evaluate(() => localStorage.setItem('mr.access', 'expired.token.value'))
+  await page.goto('/personajes')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Personajes')
+  expect(await page.evaluate(() => localStorage.getItem('mr.access'))).not.toBe('expired.token.value')
+})
+
+test('an unreachable API on load keeps the session and offers a retry', async ({ page }) => {
+  await demoLogin(page, 'Jugadora')
+  await page.route('**/api/v1/auth/me/', (route) => route.abort())
+  await page.goto('/personajes')
+  await expect(page.getByRole('alert')).toContainText('No se puede conectar')
+  expect(await page.evaluate(() => localStorage.getItem('mr.refresh'))).not.toBeNull()
+  await page.unroute('**/api/v1/auth/me/')
+  await page.getByRole('button', { name: 'Reintentar' }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Personajes')
+})
+
+test('logging out with an expired access token revokes the refresh token', async ({ page }) => {
+  await demoLogin(page, 'Jugadora')
+  const refresh = await page.evaluate(() => localStorage.getItem('mr.refresh'))
+  await page.evaluate(() => localStorage.setItem('mr.access', 'expired.token.value'))
+  await page.getByRole('button', { name: 'Salir' }).click()
+  await expect(page).toHaveURL(/\/entrar$/)
+  const res = await page.request.post('/api/v1/auth/refresh/', { data: { refresh } })
+  expect(res.status()).toBe(401)
+})
+
+test('a player joins a campaign with two characters in a row', async ({ page }) => {
+  await demoLogin(page, 'Jugadora')
+  await page.goto('/campanas')
+  await page.getByRole('link', { name: /Torneo de Altoroble/ }).click()
+  const party = page.getByRole('heading', { name: 'Grupo' }).locator('..')
+  await page.getByRole('button', { name: 'Unirse' }).click()
+  await expect(page.getByText(/se une a la campaña\./)).toBeVisible()
+  await page.getByRole('button', { name: 'Unirse' }).click()
+  await expect(party.getByRole('listitem')).toHaveCount(2)
+})
+
+test('admins only get playable, active races in the character wizard', async ({ page }) => {
+  await demoLogin(page, 'Administrador')
+  await page.goto('/personajes/nuevo')
+  await page.getByLabel('Nombre').fill('Prueba')
+  await page.getByLabel('Edad').fill('30')
+  await page.getByRole('button', { name: 'Siguiente' }).click()
+  await expect(page.getByText('Elfo', { exact: true })).toBeVisible()
+  await expect(page.getByText('Dragón antiguo')).toHaveCount(0)
+})
+
+test('the master edits a campaign and removes a participant; the owner edits a character', async ({ page }) => {
+  page.on('dialog', (dialog) => dialog.accept())
+  await demoLogin(page, 'Máster')
+  await page.getByRole('link', { name: /Sal y acero/ }).first().click()
+  await page.getByRole('button', { name: 'Editar campaña' }).click()
+  await page.getByLabel('Plazas').fill('1')
+  await page.getByRole('button', { name: 'Guardar cambios' }).click()
+  await expect(page.getByText(/no puedes dejar menos plazas/)).toBeVisible()
+  await page.getByLabel('Plazas').fill('6')
+  await page.getByRole('button', { name: 'Guardar cambios' }).click()
+  await expect(page.getByText('2/6 plazas')).toBeVisible()
+  await page.getByRole('button', { name: 'Retirar a Grukka de la campaña' }).click()
+  await expect(page.getByText('Grukka ya no está en la campaña.')).toBeVisible()
+  await expect(page.getByText('1/6 plazas')).toBeVisible()
+
+  await page.getByRole('button', { name: 'Salir' }).click()
+  await demoLogin(page, 'Jugadora')
+  await page.getByRole('link', { name: /Mira Piesligeros/ }).first().click()
+  await page.getByRole('button', { name: 'Editar datos' }).click()
+  await page.getByLabel('Nombre').fill('Mira la Rápida')
+  await page.getByRole('button', { name: 'Guardar', exact: true }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Mira la Rápida')
 })

@@ -87,7 +87,11 @@ export interface Campaign {
   max_characters: number
   master_name: string
   participants_count: number
+  /** The user is this campaign's master. */
   is_master: boolean
+  /** The user can edit the campaign and use the master panel (its master or an admin). */
+  can_manage: boolean
+  is_active: boolean
   created_at: string
 }
 
@@ -114,7 +118,17 @@ export interface CampaignEvent {
 
 export interface CampaignDetail extends Campaign {
   participants: Participant[]
+  /** Latest entries of the log; older ones come from the events endpoint. */
   events: CampaignEvent[]
+  events_total: number
+}
+
+/** Paginated list (DRF PageNumberPagination). */
+export interface Page<T> {
+  count: number
+  next: string | null
+  previous: string | null
+  results: T[]
 }
 
 export interface DemoAccount {

@@ -11,6 +11,9 @@ import axios, { AxiosError, type InternalAxiosRequestConfig } from 'axios'
 const ACCESS = 'mr.access'
 const REFRESH = 'mr.refresh'
 
+/** Backend origin; empty when the frontend and the API share an origin (Vite proxy). */
+export const API_ORIGIN: string = import.meta.env.VITE_API_URL ?? ''
+
 export const tokens = {
   get access() {
     return localStorage.getItem(ACCESS)
@@ -29,7 +32,7 @@ export const tokens = {
 }
 
 export const api = axios.create({
-  baseURL: `${import.meta.env.VITE_API_URL ?? ''}/api/v1`,
+  baseURL: `${API_ORIGIN}/api/v1`,
   timeout: 15000,
 })
 
@@ -38,52 +41,102 @@ api.interceptors.request.use((config) => {
   return config
 })
 
-let refreshing: Promise<string | null> | null = null
+/** Endpoints whose 401 means "wrong credentials", not "expired access token". */
+const NO_REFRESH = ['/auth/login/', '/auth/register/', '/auth/refresh/']
 
-async function refreshAccess(): Promise<string | null> {
-  const refresh = tokens.refresh
-  if (!refresh) return null
+/** Thrown when the refresh token is rejected: the session is really over. */
+export class SessionExpiredError extends Error {}
+
+let refreshing: Promise<string> | null = null
+
+async function requestNewAccess(): Promise<string> {
+  const used = tokens.refresh
+  if (!used) throw new SessionExpiredError()
   try {
-    const { data } = await axios.post(`${api.defaults.baseURL}/auth/refresh/`, { refresh })
+    const { data } = await axios.post<{ access: string; refresh?: string }>(`${api.defaults.baseURL}/auth/refresh/`, { refresh: used })
     tokens.set(data.access, data.refresh)
-    return data.access as string
-  } catch {
-    tokens.clear()
-    return null
+    return data.access
+  } catch (err) {
+    // Another tab may have rotated the refresh token meanwhile: use its tokens.
+    if (tokens.refresh && tokens.refresh !== used && tokens.access) return tokens.access
+    // Only a rejection of the token ends the session. A network error or a
+    // 5xx keeps the tokens, so the user is not logged out by an outage.
+    const status = axios.isAxiosError(err) ? err.response?.status : undefined
+    if (status === 400 || status === 401) {
+      tokens.clear()
+      throw new SessionExpiredError()
+    }
+    throw err
   }
+}
+
+/**
+ * Gets a new access token. Shared by parallel requests in this tab and, when
+ * the browser supports Web Locks, serialised across tabs (refresh tokens
+ * rotate, so two tabs refreshing with the same token would log one out).
+ */
+export function refreshAccess(): Promise<string> {
+  const started = tokens.refresh
+  const run = async () => {
+    // Inside the lock: if another tab already rotated the tokens, reuse them.
+    if (tokens.refresh && tokens.refresh !== started && tokens.access) return tokens.access
+    return requestNewAccess()
+  }
+  refreshing ??= (typeof navigator !== 'undefined' && navigator.locks ? navigator.locks.request('mr.refresh', run) : run()).finally(() => {
+    refreshing = null
+  })
+  return refreshing
 }
 
 // On a 401, refresh once (shared between parallel requests) and retry.
 api.interceptors.response.use(undefined, async (error: AxiosError) => {
   const original = error.config as (InternalAxiosRequestConfig & { _retried?: boolean }) | undefined
-  if (error.response?.status !== 401 || !original || original._retried || original.url?.includes('/auth/')) {
+  const url = original?.url ?? ''
+  if (error.response?.status !== 401 || !original || original._retried || NO_REFRESH.some((path) => url.includes(path))) {
     throw error
   }
   original._retried = true
-  refreshing ??= refreshAccess().finally(() => {
-    refreshing = null
-  })
-  const access = await refreshing
-  if (!access) {
-    window.dispatchEvent(new Event('mr:logout'))
-    throw error
+  let access: string
+  try {
+    access = await refreshAccess()
+  } catch (refreshError) {
+    if (refreshError instanceof SessionExpiredError) {
+      window.dispatchEvent(new Event('mr:logout'))
+      throw error
+    }
+    throw refreshError
   }
   original.headers.Authorization = `Bearer ${access}`
   return api(original)
 })
 
-/** Turns a DRF error response into a readable message and field errors. */
-export function parseError(error: unknown): { message: string; fields: Record<string, string> } {
+export interface ParsedError {
+  message: string
+  fields: Record<string, string>
+  /** HTTP status, or null when the server could not be reached. */
+  status: number | null
+}
+
+/**
+ * Turns an API error into a readable message and field errors.
+ * The backend always answers `{detail, fields?}` (config/exceptions.py).
+ */
+export function parseError(error: unknown): ParsedError {
   const fields: Record<string, string> = {}
-  if (!axios.isAxiosError(error)) return { message: 'Ha ocurrido un error inesperado.', fields }
-  if (!error.response) return { message: 'No se puede conectar con el servidor. ¿Está arrancado el backend?', fields }
-  const data = error.response.data as Record<string, unknown> | undefined
-  if (error.response.status === 429) return { message: 'Demasiados intentos. Espera un minuto.', fields }
-  if (data && typeof data === 'object') {
-    for (const [key, value] of Object.entries(data)) {
-      fields[key] = Array.isArray(value) ? String(value[0]) : typeof value === 'string' ? value : JSON.stringify(value)
+  if (!axios.isAxiosError(error)) return { message: 'Ha ocurrido un error inesperado.', fields, status: null }
+  if (!error.response) return { message: 'No se puede conectar con el servidor. ¿Está arrancado el backend?', fields, status: null }
+  const { status } = error.response
+  const data = error.response.data as { detail?: unknown; fields?: Record<string, unknown> } | undefined
+  if (data && typeof data === 'object' && data.fields && typeof data.fields === 'object') {
+    for (const [key, value] of Object.entries(data.fields)) {
+      fields[key] = Array.isArray(value) ? String(value[0]) : String(value)
     }
   }
-  const message = fields.detail ?? fields.non_field_errors ?? (Object.keys(fields).length ? 'Revisa los campos marcados.' : `Error ${error.response.status}`)
-  return { message, fields }
+  const detail = data && typeof data === 'object' && typeof data.detail === 'string' ? data.detail : null
+  return { message: detail ?? `Error ${status}`, fields, status }
+}
+
+/** Errors worth retrying: network problems and server errors, not 4xx. */
+export function isRetryable(error: ParsedError): boolean {
+  return error.status === null || error.status >= 500
 }

@@ -8,7 +8,7 @@ import { useApi } from '../lib/useApi'
 type Sort = 'recent' | 'level' | 'name'
 
 export default function Characters() {
-  const { data, error, loading, reload } = useApi<Character[]>('/characters/')
+  const { data, error, loading, retry } = useApi<Character[]>('/characters/')
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState<Sort>('recent')
 
@@ -38,7 +38,7 @@ export default function Characters() {
         </div>
       )}
       {loading && <Spinner />}
-      {error && <ErrorState message={error} onRetry={reload} />}
+      {error && <ErrorState message={error} onRetry={retry} />}
       {data?.length === 0 && (
         <EmptyState title="Aún no tienes personajes" action={<Link to="/personajes/nuevo" className="btn-primary">Crear personaje</Link>} />
       )}

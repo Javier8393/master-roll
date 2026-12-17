@@ -28,7 +28,8 @@ export default function App() {
             <Route path="campanas" element={<Campaigns />} />
             <Route path="campanas/:id" element={<CampaignDetail />} />
             <Route path="compendio" element={<Compendium />} />
-            <Route path="admin" element={<Admin />} />
+            {/* Not "/admin": that path belongs to Django admin (proxied by Vite). */}
+            <Route path="administracion" element={<Admin />} />
             <Route path="*" element={<NotFound />} />
           </Route>
         </Routes>

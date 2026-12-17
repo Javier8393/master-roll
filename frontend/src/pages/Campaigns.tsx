@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { api, parseError } from '../api/client'
+import { parseError } from '../api/client'
+import { campaigns, type CampaignInput } from '../api/services'
 import type { Campaign, Difficulty } from '../api/types'
 import { useAuth } from '../auth/AuthContext'
 import { Badge, EmptyState, ErrorState, Field, PageHeader, Spinner } from '../components/ui'
@@ -9,7 +10,7 @@ import { useApi } from '../lib/useApi'
 
 export default function Campaigns() {
   const { user } = useAuth()
-  const { data, error, loading, reload } = useApi<Campaign[]>('/campaigns/')
+  const { data, error, loading, retry } = useApi<Campaign[]>('/campaigns/')
   const [creating, setCreating] = useState(false)
   const [filter, setFilter] = useState<Difficulty | 'all'>('all')
   const visible = (data ?? []).filter((c) => filter === 'all' || c.difficulty === filter)
@@ -32,7 +33,7 @@ export default function Campaigns() {
         ))}
       </div>
       {loading && <Spinner />}
-      {error && <ErrorState message={error} onRetry={reload} />}
+      {error && <ErrorState message={error} onRetry={retry} />}
       {data && visible.length === 0 && <EmptyState title="No hay campañas con este filtro" />}
       <ul className="grid gap-4 md:grid-cols-2">
         {visible.map((c) => (
@@ -56,7 +57,7 @@ export default function Campaigns() {
 
 function NewCampaign() {
   const navigate = useNavigate()
-  const [form, setForm] = useState({ name: '', description: '', difficulty: 'normal' as Difficulty, max_characters: 5 })
+  const [form, setForm] = useState<CampaignInput>({ name: '', description: '', difficulty: 'normal', max_characters: 5 })
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
 
@@ -65,8 +66,8 @@ function NewCampaign() {
     setBusy(true)
     setErrors({})
     try {
-      const { data } = await api.post<Campaign>('/campaigns/', form)
-      navigate(`/campanas/${data.id}`)
+      const created = await campaigns.create(form)
+      navigate(`/campanas/${created.id}`)
     } catch (err) {
       const { message, fields } = parseError(err)
       setErrors({ ...fields, form: message })

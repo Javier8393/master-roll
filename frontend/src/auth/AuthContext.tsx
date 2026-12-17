@@ -1,10 +1,13 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { api, tokens } from '../api/client'
+import { api, parseError, tokens } from '../api/client'
 import type { User } from '../api/types'
 
 interface AuthState {
   user: User | null
   loading: boolean
+  /** The session could not be checked (network error or server down); tokens are kept. */
+  bootError: string | null
+  retryBoot: () => void
   /** True after the user pressed "Salir" in this tab. */
   loggedOut: boolean
   login: (username: string, password: string) => Promise<void>
@@ -14,9 +17,13 @@ interface AuthState {
 
 const AuthContext = createContext<AuthState | null>(null)
 
+const hasSession = () => Boolean(tokens.access || tokens.refresh)
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
-  const [loading, setLoading] = useState(Boolean(tokens.access))
+  const [loading, setLoading] = useState(hasSession)
+  const [bootError, setBootError] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
   const [loggedOut, setLoggedOut] = useState(false)
 
   const loadMe = useCallback(async () => {
@@ -24,14 +31,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(data)
   }, [])
 
+  // On start, check the stored session. An expired access token is refreshed
+  // by the API client; only a rejected refresh token ends the session (the
+  // client clears the tokens then). Any other error keeps them.
   useEffect(() => {
-    if (!tokens.access) return
+    if (!hasSession()) return
+    let active = true
     api
       .get<User>('/auth/me/')
-      .then(({ data }) => setUser(data))
-      .catch(() => tokens.clear())
-      .finally(() => setLoading(false))
-  }, [])
+      .then(({ data }) => {
+        if (!active) return
+        setUser(data)
+        setBootError(null)
+      })
+      .catch((err) => {
+        if (!active) return
+        const error = parseError(err)
+        if (error.status === 401) tokens.clear()
+        else setBootError(error.message)
+      })
+      .finally(() => active && setLoading(false))
+    return () => {
+      active = false
+    }
+  }, [attempt])
 
   useEffect(() => {
     const onLogout = () => setUser(null)
@@ -43,7 +66,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () => ({
       user,
       loading,
+      bootError,
       loggedOut,
+      retryBoot() {
+        setBootError(null)
+        setLoading(true)
+        setAttempt((n) => n + 1)
+      },
       async login(username, password) {
         const { data } = await api.post('/auth/login/', { username, password })
         tokens.set(data.access, data.refresh)
@@ -57,7 +86,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       async logout() {
         const refresh = tokens.refresh
         try {
+          // The refresh token is the credential: this works even with an expired access token.
           if (refresh) await api.post('/auth/logout/', { refresh })
+        } catch {
+          // The local session ends anyway; the token expires on its own.
         } finally {
           tokens.clear()
           setLoggedOut(true)
@@ -65,7 +97,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
       },
     }),
-    [user, loading, loggedOut, loadMe],
+    [user, loading, bootError, loggedOut, loadMe],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

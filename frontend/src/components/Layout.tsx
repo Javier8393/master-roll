@@ -1,4 +1,5 @@
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { API_ORIGIN } from '../api/client'
 import { useAuth } from '../auth/AuthContext'
 import { Badge, D20 } from './ui'
 
@@ -27,7 +28,7 @@ export default function Layout() {
             <NavLink to="/personajes" className={navClass}>Personajes</NavLink>
             <NavLink to="/campanas" className={navClass}>Campañas</NavLink>
             <NavLink to="/compendio" className={navClass}>Compendio</NavLink>
-            {user?.has_admin_access && <NavLink to="/admin" className={navClass}>Administración</NavLink>}
+            {user?.has_admin_access && <NavLink to="/administracion" className={navClass}>Administración</NavLink>}
           </nav>
           <div className="ml-auto flex items-center gap-3">
             <span className="hidden text-sm text-slate-400 md:inline">{user?.username}</span>
@@ -50,7 +51,7 @@ export default function Layout() {
       </main>
       <footer className="border-t border-night-800 py-6 text-center text-xs text-slate-500">
         Master Roll · proyecto de aprendizaje full-stack · Django REST Framework + React ·{' '}
-        <a className="underline hover:text-gold-300" href={`${import.meta.env.VITE_API_URL ?? ""}/api/v1/docs/`}>Documentación de la API</a>
+        <a className="underline hover:text-gold-300" href={`${API_ORIGIN}/api/v1/docs/`}>Documentación de la API</a>
       </footer>
     </div>
   )
