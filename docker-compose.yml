@@ -1,6 +1,8 @@
 # Development stack: PostgreSQL + Django API + Vite dev server.
 #   cp .env.example .env   (and set DJANGO_SECRET_KEY)
 #   docker compose up --build
+# Optional demo data (only touches the demo accounts; needs DEMO_MODE=True):
+#   docker compose exec backend python manage.py seed_demo
 # Frontend: http://localhost:5173   API docs: http://localhost:8000/api/v1/docs/
 services:
 
@@ -12,8 +14,10 @@ services:
       POSTGRES_PASSWORD: ${DB_PASSWORD}
     volumes:
       - postgres_data:/var/lib/postgresql/data
-    ports:
-      - "5432:5432"
+    # Not published on the host: only the backend container talks to it.
+    # Uncomment to inspect the database from the host:
+    # ports:
+    #   - "127.0.0.1:5432:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}"]
       interval: 5s
@@ -21,11 +25,9 @@ services:
 
   backend:
     build: ./backend
-    # Applies migrations and, in demo mode, loads the demo data before starting.
+    # Applies migrations before starting. Data is never seeded or deleted here.
     command: >
-      sh -c "python manage.py migrate --noinput &&
-             if [ \"$$DEMO_MODE\" = \"True\" ]; then python manage.py seed_demo; fi &&
-             python manage.py runserver 0.0.0.0:8000"
+      sh -c "sh release.sh && python manage.py runserver 0.0.0.0:8000"
     volumes:
       - ./backend:/app
     ports:
@@ -35,6 +37,8 @@ services:
     environment:
       DB_HOST: db
       DB_PORT: 5432
+      # Development stack: debug pages and no forced HTTPS.
+      DJANGO_DEBUG: "True"
     depends_on:
       db:
         condition: service_healthy
