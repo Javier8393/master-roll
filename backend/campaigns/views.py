@@ -1,24 +1,39 @@
+from django.db import transaction
 from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
-from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
+from rest_framework.pagination import PageNumberPagination
 from rest_framework.response import Response
 
 from game.models import Stat
 from users.permissions import IsMaster
 
 from . import services
-from .models import Campaign, CampaignCharacter, CampaignEvent
-from .serializers import (CampaignDetailSerializer, CampaignSerializer, CharacterChoiceSerializer,
-                          ExperienceSerializer, HpChangeSerializer)
+from .models import Campaign, CampaignCharacter
+from .permissions import can_manage
+from .serializers import (
+    EVENTS_IN_DETAIL,
+    CampaignDetailSerializer,
+    CampaignSerializer,
+    CharacterChoiceSerializer,
+    EventSerializer,
+    ExperienceSerializer,
+    HpChangeSerializer,
+)
+
+
+class EventPagination(PageNumberPagination):
+    # Same size as the detail, so page 2 starts right after what the detail shows.
+    page_size = EVENTS_IN_DETAIL
 
 
 class CampaignViewSet(viewsets.ModelViewSet):
     """Any player can browse campaigns and join with a character.
 
-    Only masters create campaigns, and only the campaign's master (or an
-    admin) can edit it or use the master panel actions.
+    Only masters create campaigns, and only the campaign's master (while
+    still a master) or an admin can edit it or use the master panel actions.
     """
 
     http_method_names = ["get", "post", "patch", "delete", "head", "options"]
@@ -55,53 +70,67 @@ class CampaignViewSet(viewsets.ModelViewSet):
         return super().get_permissions()
 
     def _require_master(self, campaign):
-        user = self.request.user
-        if campaign.master_id != user.id and not user.has_admin_access:
+        if not can_manage(self.request.user, campaign):
             raise PermissionDenied("Solo el máster de la campaña puede hacer esto.")
 
     def perform_create(self, serializer):
         serializer.save(master=self.request.user)
+
+    def update(self, request, *args, **kwargs):
+        # Lock the campaign so that lowering the places cannot race with a join.
+        with transaction.atomic():
+            list(Campaign.objects.select_for_update().filter(pk=kwargs["pk"]).values_list("pk"))
+            return super().update(request, *args, **kwargs)
 
     def perform_update(self, serializer):
         self._require_master(serializer.instance)
         serializer.save()
 
     def perform_destroy(self, instance):
+        """Closing a campaign hides it; participants and log are kept as history."""
         self._require_master(instance)
         instance.is_active = False
         instance.save(update_fields=["is_active", "updated_at"])
 
+    def _chosen_character(self, request):
+        serializer = CharacterChoiceSerializer(data=request.data, context={"request": request})
+        serializer.is_valid(raise_exception=True)
+        return serializer.validated_data["character"]
+
     @action(detail=True, methods=["post"], serializer_class=CharacterChoiceSerializer)
     def join(self, request, pk=None):
         campaign = self.get_object()
-        serializer = CharacterChoiceSerializer(data=request.data, context={"request": request})
-        serializer.is_valid(raise_exception=True)
-        character = serializer.validated_data["character"]
-        if campaign.character_links.filter(character=character).exists():
-            raise ValidationError({"character": "Este personaje ya está en la campaña."})
-        if campaign.character_links.count() >= campaign.max_characters:
-            raise ValidationError({"detail": "La campaña está completa."})
-        CampaignCharacter.objects.create(campaign=campaign, character=character)
-        CampaignEvent.objects.create(campaign=campaign, character=character, kind=CampaignEvent.Kind.JOINED,
-                                     message=f"{character.name} se une a la campaña")
+        services.join(campaign, self._chosen_character(request))
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     @action(detail=True, methods=["post"], serializer_class=CharacterChoiceSerializer)
     def leave(self, request, pk=None):
         campaign = self.get_object()
-        serializer = CharacterChoiceSerializer(data=request.data, context={"request": request})
-        serializer.is_valid(raise_exception=True)
-        character = serializer.validated_data["character"]
-        deleted, _ = campaign.character_links.filter(character=character).delete()
-        if not deleted:
-            raise ValidationError({"character": "Este personaje no está en la campaña."})
-        CampaignEvent.objects.create(campaign=campaign, character=character, kind=CampaignEvent.Kind.LEFT,
-                                     message=f"{character.name} abandona la campaña")
+        character = self._chosen_character(request)
+        if not services.leave(campaign, character, f"{character.name} abandona la campaña"):
+            raise ValidationError({"character": ["Este personaje no está en la campaña."]})
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+    @action(detail=True, methods=["get"], serializer_class=EventSerializer, pagination_class=EventPagination)
+    def events(self, request, pk=None):
+        """Full campaign log, newest first, in pages."""
+        campaign = self.get_object()
+        page = self.paginate_queryset(campaign.events.all())
+        return self.get_paginated_response(EventSerializer(page, many=True).data)
 
     def _participant(self, campaign, character_id):
         link = get_object_or_404(CampaignCharacter.objects.select_related("character"), campaign=campaign, character_id=character_id)
         return link.character
+
+    @action(detail=True, methods=["delete"], url_path=r"characters/(?P<character_id>\d+)", serializer_class=CharacterChoiceSerializer)
+    def remove_participant(self, request, pk=None, character_id=None):
+        """The master removes a character from the campaign."""
+        campaign = self.get_object()
+        self._require_master(campaign)
+        character = self._participant(campaign, character_id)
+        if not services.leave(campaign, character, f"{character.name} es retirado de la campaña por el máster"):
+            raise NotFound("Este personaje no está en la campaña.")
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
     @action(detail=True, methods=["post"], url_path=r"characters/(?P<character_id>\d+)/hp", serializer_class=HpChangeSerializer)
     def hp(self, request, pk=None, character_id=None):

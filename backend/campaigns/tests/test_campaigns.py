@@ -74,3 +74,77 @@ def test_panel_rejects_characters_outside_the_campaign(demo, client_for):
     grukka = Character.objects.get(name="Grukka")
     res = client_for("master").post(f"/api/v1/campaigns/{campaign.id}/characters/{grukka.id}/experience/", {"amount": 10}, format="json")
     assert res.status_code == 404
+
+
+def test_max_characters_cannot_go_below_current_participants(demo, client_for):
+    campaign = Campaign.objects.get(name="La cripta de Valdren")  # 4 participants
+    master = client_for("master")
+    res = master.patch(f"/api/v1/campaigns/{campaign.id}/", {"max_characters": 2}, format="json")
+    assert res.status_code == 400
+    assert "max_characters" in res.data["fields"]
+    assert master.patch(f"/api/v1/campaigns/{campaign.id}/", {"max_characters": 4}, format="json").status_code == 200
+
+
+def test_demoted_master_loses_control_of_their_campaigns(demo, client_for):
+    from django.contrib.auth import get_user_model
+
+    master = get_user_model().objects.get(username="master")
+    master.is_master = False
+    master.save()
+    campaign = Campaign.objects.get(name="La cripta de Valdren")
+    kael = Character.objects.get(name="Kael Sombrafría")
+    client = client_for("master")
+    assert client.post(f"/api/v1/campaigns/{campaign.id}/characters/{kael.id}/hp/", {"kind": "damage", "amount": 1}, format="json").status_code == 403
+    assert client.patch(f"/api/v1/campaigns/{campaign.id}/", {"name": "Renombrada"}, format="json").status_code == 403
+    assert client.get(f"/api/v1/characters/{kael.id}/").status_code == 404
+    assert client.get(f"/api/v1/campaigns/{campaign.id}/").data["can_manage"] is False
+
+
+def test_can_manage_flag_for_master_and_admin(demo, client_for):
+    campaign = Campaign.objects.get(name="La cripta de Valdren")
+    assert client_for("master").get(f"/api/v1/campaigns/{campaign.id}/").data["can_manage"] is True
+    admin_view = client_for("admin").get(f"/api/v1/campaigns/{campaign.id}/").data
+    assert admin_view["can_manage"] is True and admin_view["is_master"] is False
+    assert client_for("jugadora").get(f"/api/v1/campaigns/{campaign.id}/").data["can_manage"] is False
+
+
+def test_deleted_campaign_disappears_from_character_sheets(demo, client_for):
+    campaign = Campaign.objects.get(name="La cripta de Valdren")
+    elandra = Character.objects.get(name="Elandra Vientoalto")
+    assert client_for("master").delete(f"/api/v1/campaigns/{campaign.id}/").status_code == 204
+    data = client_for("jugadora").get(f"/api/v1/characters/{elandra.id}/").data
+    assert campaign.id not in [c["id"] for c in data["campaigns"]]
+    # The former master no longer reads the characters through the closed campaign.
+    thorgar = Character.objects.get(name="Thorgar Martillo de Hierro")
+    assert client_for("master").get(f"/api/v1/characters/{thorgar.id}/").status_code == 404
+
+
+def test_master_removes_a_participant(demo, client_for):
+    campaign = Campaign.objects.get(name="La cripta de Valdren")
+    kael = Character.objects.get(name="Kael Sombrafría")
+    url = f"/api/v1/campaigns/{campaign.id}/characters/{kael.id}/"
+    assert client_for("jugadora").delete(url).status_code == 403
+    assert client_for("master").delete(url).status_code == 204
+    assert not campaign.character_links.filter(character=kael).exists()
+    event = CampaignEvent.objects.filter(campaign=campaign).first()
+    assert event.kind == "left" and "Kael Sombrafría" in event.message
+    assert client_for("master").delete(url).status_code == 404
+
+
+def test_campaign_log_is_paginated(demo, client_for):
+    campaign = Campaign.objects.get(name="La cripta de Valdren")
+    for i in range(40):
+        CampaignEvent.objects.create(campaign=campaign, kind="heal", message=f"evento {i}")
+    total = campaign.events.count()
+    client = client_for("jugadora")
+    detail = client.get(f"/api/v1/campaigns/{campaign.id}/").data
+    assert len(detail["events"]) == 30 and detail["events_total"] == total
+    page2 = client.get(f"/api/v1/campaigns/{campaign.id}/events/?page=2").data
+    assert page2["count"] == total
+    assert len(page2["results"]) == total - 30
+
+
+def test_not_found_errors_are_in_spanish(demo, client_for):
+    res = client_for("jugadora").get("/api/v1/campaigns/999999/")
+    assert res.status_code == 404
+    assert res.data == {"detail": "No encontrado."}

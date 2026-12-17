@@ -48,3 +48,18 @@ def test_deactivated_stat_stays_visible_in_existing_characters(demo, client_for)
     mira = Character.objects.get(name="Mira Piesligeros")
     stats = client_for("jugadora").get(f"/api/v1/characters/{mira.id}/").data["stats"]
     assert "luck" in [s["code"] for s in stats]
+
+
+def test_stat_code_cannot_change_because_rules_depend_on_it(demo, client_for):
+    endurance = Stat.objects.get(code="endurance")
+    admin = client_for("admin")
+    res = admin.patch(f"/api/v1/stats/{endurance.id}/", {"code": "resistencia"}, format="json")
+    assert res.status_code == 400
+    assert "code" in res.data["fields"]
+    assert admin.patch(f"/api/v1/stats/{endurance.id}/", {"name": "Aguante"}, format="json").status_code == 200
+
+
+def test_stat_names_are_unique(demo, client_for):
+    res = client_for("admin").post("/api/v1/stats/", {"name": "Fuerza", "code": "fuerza2"}, format="json")
+    assert res.status_code == 400
+    assert "name" in res.data["fields"]

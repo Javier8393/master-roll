@@ -1,5 +1,4 @@
 from django.db import transaction
-from django.db.models import Sum
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
@@ -9,7 +8,8 @@ from . import rules
 from .models import Character, CharacterStatAllocation
 
 
-def active_stats():
+def all_stats():
+    """Every stat, active or not: inactive ones still count for existing characters."""
     return list(Stat.objects.all())
 
 
@@ -41,13 +41,20 @@ class CampaignRefSerializer(serializers.Serializer):
 
 
 class CharacterSerializer(serializers.ModelSerializer):
-    race = serializers.PrimaryKeyRelatedField(queryset=Race.objects.filter(is_active=True, playable=True))
-    job = serializers.PrimaryKeyRelatedField(queryset=Job.objects.filter(is_active=True))
+    race = serializers.PrimaryKeyRelatedField(
+        queryset=Race.objects.filter(is_active=True, playable=True),
+        error_messages={"does_not_exist": "Esta raza no está disponible para personajes."},
+    )
+    job = serializers.PrimaryKeyRelatedField(
+        queryset=Job.objects.filter(is_active=True),
+        error_messages={"does_not_exist": "Este oficio no está disponible."},
+    )
     race_name = serializers.CharField(source="race.name", read_only=True)
     job_name = serializers.CharField(source="job.name", read_only=True)
     owner = serializers.CharField(source="user.username", read_only=True)
     allocations = AllocationInputSerializer(many=True, write_only=True, required=False)
     stats = serializers.SerializerMethodField()
+    current_hp = serializers.SerializerMethodField()
     max_hp = serializers.SerializerMethodField()
     stat_points_available = serializers.SerializerMethodField()
     xp_to_next_level = serializers.SerializerMethodField()
@@ -60,13 +67,13 @@ class CharacterSerializer(serializers.ModelSerializer):
             "race", "race_name", "job", "job_name", "owner", "stats", "stat_points_available", "allocations",
             "campaigns", "created_at", "updated_at",
         )
-        read_only_fields = ("level", "experience", "current_hp", "created_at", "updated_at")
+        read_only_fields = ("level", "experience", "created_at", "updated_at")
 
     # The calculated values are cached per object to avoid repeating queries.
     def _lines(self, obj):
         cache = self.context.setdefault("_lines", {})
         if obj.pk not in cache:
-            stats = self.context.get("stats") or active_stats()
+            stats = self.context.get("stats") or all_stats()
             self.context["stats"] = stats
             cache[obj.pk] = rules.stat_lines(obj, stats)
         return cache[obj.pk]
@@ -74,23 +81,27 @@ class CharacterSerializer(serializers.ModelSerializer):
     @extend_schema_field(StatLineSerializer(many=True))
     def get_stats(self, obj):
         return [
-            {"stat": l.stat_id, "code": l.code, "name": l.name, "race": l.race, "job": l.job,
-             "allocated": l.allocated, "total": l.total}
-            for l in self._lines(obj)
+            {"stat": line.stat_id, "code": line.code, "name": line.name, "race": line.race, "job": line.job,
+             "allocated": line.allocated, "total": line.total}
+            for line in self._lines(obj)
         ]
 
     def get_max_hp(self, obj) -> int:
         return rules.max_hp(self._lines(obj))
 
+    def get_current_hp(self, obj) -> int:
+        return rules.current_hp(obj.current_hp, self.get_max_hp(obj))
+
     def get_stat_points_available(self, obj) -> int:
-        return rules.total_points(obj.level) - sum(l.allocated for l in self._lines(obj))
+        return rules.total_points(obj.level) - sum(line.allocated for line in self._lines(obj))
 
     def get_xp_to_next_level(self, obj) -> int:
         return rules.xp_to_next_level(obj.level)
 
     @extend_schema_field(CampaignRefSerializer(many=True))
     def get_campaigns(self, obj):
-        return [{"id": cc.campaign_id, "name": cc.campaign.name} for cc in obj.campaign_links.all()]
+        # Closed campaigns keep their participants as history but are not shown.
+        return [{"id": cc.campaign_id, "name": cc.campaign.name} for cc in obj.campaign_links.all() if cc.campaign.is_active]
 
     def validate_name(self, value):
         value = value.strip()
@@ -120,7 +131,7 @@ class CharacterSerializer(serializers.ModelSerializer):
             CharacterStatAllocation(character=character, stat=a["stat"], value=a["value"]) for a in allocations if a["value"]
         )
         character = Character.objects.prefetch_related("race__modifiers", "job__modifiers", "allocations").get(pk=character.pk)
-        character.current_hp = rules.max_hp(rules.stat_lines(character, active_stats()))
+        character.current_hp = rules.max_hp(rules.stat_lines(character, all_stats()))
         character.save(update_fields=["current_hp"])
         return character
 
@@ -134,29 +145,5 @@ class SpendPointsSerializer(serializers.Serializer):
         validate_allocations(value)
         if not any(a["value"] for a in value):
             raise serializers.ValidationError("Asigna al menos un punto.")
-        character = self.context["character"]
-        spent = character.allocations.aggregate(total=Sum("value"))["total"] or 0
-        available = rules.total_points(character.level) - spent
-        if sum(a["value"] for a in value) > available:
-            raise serializers.ValidationError(f"Solo tienes {available} puntos disponibles.")
+        # The available points are checked in services.spend_points, under a lock.
         return value
-
-    @transaction.atomic
-    def save(self):
-        character = self.context["character"]
-        old_max = rules.max_hp(rules.stat_lines(character, active_stats()))
-        for a in self.validated_data["allocations"]:
-            if not a["value"]:
-                continue
-            alloc, _ = CharacterStatAllocation.objects.select_for_update().get_or_create(
-                character=character, stat=a["stat"], defaults={"value": 0}
-            )
-            alloc.value += a["value"]
-            alloc.save(update_fields=["value", "updated_at"])
-        character = Character.objects.prefetch_related("race__modifiers", "job__modifiers", "allocations").get(pk=character.pk)
-        # Raising Endurance raises max HP; current HP grows by the same amount.
-        new_max = rules.max_hp(rules.stat_lines(character, active_stats()))
-        if new_max > old_max:
-            character.current_hp = min(character.current_hp + new_max - old_max, new_max)
-            character.save(update_fields=["current_hp", "updated_at"])
-        return character

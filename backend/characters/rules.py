@@ -71,6 +71,11 @@ def stat_lines(character, stats) -> list[StatLine]:
     ]
 
 
+def current_hp(stored: int, maximum: int) -> int:
+    """Current HP never exceeds max HP, even if content changes lowered it."""
+    return min(stored, maximum)
+
+
 def max_hp(lines: list[StatLine]) -> int:
     endurance = next((line.total for line in lines if line.code == HP_STAT_CODE), 0)
     return max_hp_from_endurance(endurance)

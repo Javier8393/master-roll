@@ -17,7 +17,8 @@ class TimeStampedModel(models.Model):
 
 
 class Stat(TimeStampedModel):
-    name = models.CharField(max_length=50)
+    name = models.CharField(max_length=50, unique=True)
+    # Fixed once created: the game rules refer to stats by code (e.g. "endurance").
     code = models.SlugField(max_length=30, unique=True)
     description = models.TextField(blank=True)
     is_active = models.BooleanField(default=True)

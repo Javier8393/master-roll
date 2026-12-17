@@ -1,10 +1,13 @@
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
-from characters.models import Character
 from characters import rules
+from characters.models import Character
 
 from .models import Campaign, CampaignEvent
+from .permissions import can_manage
+
+EVENTS_IN_DETAIL = 30
 
 
 class ParticipantSerializer(serializers.Serializer):
@@ -18,7 +21,7 @@ class ParticipantSerializer(serializers.Serializer):
     level = serializers.IntegerField(source="character.level")
     experience = serializers.IntegerField(source="character.experience")
     xp_to_next_level = serializers.SerializerMethodField()
-    current_hp = serializers.IntegerField(source="character.current_hp")
+    current_hp = serializers.SerializerMethodField()
     max_hp = serializers.SerializerMethodField()
     joined_at = serializers.DateTimeField()
 
@@ -27,6 +30,9 @@ class ParticipantSerializer(serializers.Serializer):
 
     def get_max_hp(self, link) -> int:
         return rules.max_hp(rules.stat_lines(link.character, self.context["stats"]))
+
+    def get_current_hp(self, link) -> int:
+        return rules.current_hp(link.character.current_hp, self.get_max_hp(link))
 
 
 class EventSerializer(serializers.ModelSerializer):
@@ -39,15 +45,21 @@ class CampaignSerializer(serializers.ModelSerializer):
     master_name = serializers.CharField(source="master.username", read_only=True)
     participants_count = serializers.IntegerField(read_only=True)
     is_master = serializers.SerializerMethodField()
+    can_manage = serializers.SerializerMethodField()
 
     class Meta:
         model = Campaign
         fields = ("id", "name", "description", "difficulty", "max_characters", "master_name",
-                  "participants_count", "is_master", "is_active", "created_at")
+                  "participants_count", "is_master", "can_manage", "is_active", "created_at")
         read_only_fields = ("is_active", "created_at")
 
     def get_is_master(self, obj) -> bool:
+        """The user is this campaign's master (a role label, not a permission)."""
         return obj.master_id == self.context["request"].user.id
+
+    def get_can_manage(self, obj) -> bool:
+        """The user can edit the campaign and use the master panel."""
+        return can_manage(self.context["request"].user, obj)
 
     def validate_name(self, value):
         value = value.strip()
@@ -58,15 +70,20 @@ class CampaignSerializer(serializers.ModelSerializer):
     def validate_max_characters(self, value):
         if not 1 <= value <= 12:
             raise serializers.ValidationError("Entre 1 y 12 personajes.")
+        if self.instance:
+            joined = self.instance.character_links.count()
+            if value < joined:
+                raise serializers.ValidationError(f"Ya hay {joined} personajes en la campaña; no puedes dejar menos plazas.")
         return value
 
 
 class CampaignDetailSerializer(CampaignSerializer):
     participants = serializers.SerializerMethodField()
     events = serializers.SerializerMethodField()
+    events_total = serializers.SerializerMethodField()
 
     class Meta(CampaignSerializer.Meta):
-        fields = CampaignSerializer.Meta.fields + ("participants", "events")
+        fields = CampaignSerializer.Meta.fields + ("participants", "events", "events_total")
 
     @extend_schema_field(ParticipantSerializer(many=True))
     def get_participants(self, obj):
@@ -74,7 +91,11 @@ class CampaignDetailSerializer(CampaignSerializer):
 
     @extend_schema_field(EventSerializer(many=True))
     def get_events(self, obj):
-        return EventSerializer(obj.events.all()[:30], many=True).data
+        """The latest entries; older ones are in ``campaigns/{id}/events/?page=N``."""
+        return EventSerializer(obj.events.all()[:EVENTS_IN_DETAIL], many=True).data
+
+    def get_events_total(self, obj) -> int:
+        return obj.events.count()
 
 
 class CharacterChoiceSerializer(serializers.Serializer):

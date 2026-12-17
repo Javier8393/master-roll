@@ -24,6 +24,10 @@ class Character(TimeStampedModel):
 
     class Meta:
         ordering = ["-updated_at"]
+        constraints = [
+            models.CheckConstraint(condition=models.Q(level__gte=1), name="character_level_gte_1"),
+            models.CheckConstraint(condition=models.Q(age__gte=1, age__lte=1000), name="character_age_range"),
+        ]
 
     def __str__(self) -> str:
         return self.name

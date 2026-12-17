@@ -1,8 +1,10 @@
 from django.db.models import Q
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 
+from . import services
 from .models import Character
 from .serializers import CharacterSerializer, SpendPointsSerializer
 
@@ -29,12 +31,14 @@ class CharacterViewSet(mixins.CreateModelMixin, mixins.RetrieveModelMixin, mixin
             return qs.filter(user=user)
         if user.has_admin_access:
             return qs
-        return qs.filter(Q(user=user) | Q(campaign_links__campaign__master=user)).distinct()
+        if not user.has_master_access:
+            return qs.filter(user=user)
+        # Masters also read characters in their open campaigns.
+        in_my_campaigns = Q(campaign_links__campaign__master=user, campaign_links__campaign__is_active=True)
+        return qs.filter(Q(user=user) | in_my_campaigns).distinct()
 
     def _check_owner(self, character):
         if character.user_id != self.request.user.id:
-            from rest_framework.exceptions import PermissionDenied
-
             raise PermissionDenied("Solo el dueño puede modificar este personaje.")
 
     def perform_create(self, serializer):
@@ -54,7 +58,7 @@ class CharacterViewSet(mixins.CreateModelMixin, mixins.RetrieveModelMixin, mixin
     def spend_points(self, request, pk=None):
         character = self.get_object()
         self._check_owner(character)
-        serializer = SpendPointsSerializer(data=request.data, context={"character": character})
+        serializer = SpendPointsSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        character = serializer.save()
+        character = services.spend_points(character, serializer.validated_data["allocations"])
         return Response(CharacterSerializer(character, context=self.get_serializer_context()).data, status=status.HTTP_200_OK)

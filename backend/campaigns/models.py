@@ -21,6 +21,10 @@ class Campaign(TimeStampedModel):
 
     class Meta:
         ordering = ["-created_at"]
+        constraints = [
+            models.CheckConstraint(condition=models.Q(max_characters__gte=1, max_characters__lte=12),
+                                   name="campaign_max_characters_range"),
+        ]
 
     def __str__(self) -> str:
         return self.name
@@ -34,6 +38,9 @@ class CampaignCharacter(models.Model):
     class Meta:
         ordering = ["joined_at"]
         constraints = [models.UniqueConstraint(fields=["campaign", "character"], name="unique_campaign_character")]
+
+    def __str__(self) -> str:
+        return f"{self.character_id} en {self.campaign_id}"
 
 
 class CampaignEvent(models.Model):
@@ -55,3 +62,6 @@ class CampaignEvent(models.Model):
 
     class Meta:
         ordering = ["-created_at", "-id"]
+
+    def __str__(self) -> str:
+        return self.message

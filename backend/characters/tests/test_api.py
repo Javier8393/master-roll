@@ -37,14 +37,14 @@ def test_cannot_spend_more_than_starting_points(demo, client_for):
     stats = Stat.objects.get(code="strength").id
     res = client_for("jugadora").post("/api/v1/characters/", payload(allocations=[{"stat": stats, "value": 11}]), format="json")
     assert res.status_code == 400
-    assert "allocations" in res.data
+    assert "allocations" in res.data["fields"]
 
 
 def test_rejects_non_playable_race_and_invalid_age(demo, client_for):
     dragon = Race.objects.get(playable=False).id
     res = client_for("jugadora").post("/api/v1/characters/", payload(race=dragon, age=0), format="json")
     assert res.status_code == 400
-    assert {"race", "age"} <= set(res.data)
+    assert {"race", "age"} <= set(res.data["fields"])
 
 
 def test_players_only_list_and_see_their_own_characters(demo, client_for):
@@ -89,3 +89,30 @@ def test_delete_only_deactivates(demo, client_for):
     mira.refresh_from_db()
     assert mira.is_active is False
     assert not mira.campaign_links.exists()
+
+
+def test_current_hp_never_exceeds_max_hp(demo, client_for):
+    from game.models import RaceStatModifier
+
+    grukka = Character.objects.get(name="Grukka")  # Orc: endurance +1
+    client = client_for("carla")
+    before = client.get(f"/api/v1/characters/{grukka.id}/").data
+    assert before["current_hp"] == before["max_hp"]
+    RaceStatModifier.objects.filter(race__name="Orco", stat__code="endurance").update(value=-5)
+    after = client.get(f"/api/v1/characters/{grukka.id}/").data
+    assert after["max_hp"] < before["max_hp"]
+    assert after["current_hp"] == after["max_hp"]
+
+
+def test_owner_edits_identity(demo, client_for):
+    mira = Character.objects.get(name="Mira Piesligeros")
+    res = client_for("jugadora").patch(f"/api/v1/characters/{mira.id}/", {"name": "Mira la Rápida", "age": 28, "gender": "female"}, format="json")
+    assert res.status_code == 200, res.data
+    assert (res.data["name"], res.data["age"]) == ("Mira la Rápida", 28)
+
+
+def test_non_playable_race_error_is_readable(demo, client_for):
+    dragon = Race.objects.get(playable=False).id
+    res = client_for("admin").post("/api/v1/characters/", payload(race=dragon), format="json")
+    assert res.status_code == 400
+    assert res.data["fields"]["race"] == ["Esta raza no está disponible para personajes."]

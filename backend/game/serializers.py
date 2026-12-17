@@ -9,6 +9,12 @@ class StatSerializer(serializers.ModelSerializer):
         model = Stat
         fields = ("id", "name", "code", "description", "is_active", "order")
 
+    def validate_code(self, value):
+        # characters/rules.py (and the frontend preview) find Endurance by its code.
+        if self.instance and value != self.instance.code:
+            raise serializers.ValidationError("El código no se puede cambiar: las reglas del juego dependen de él.")
+        return value
+
 
 class ModifierSerializer(serializers.Serializer):
     stat = serializers.PrimaryKeyRelatedField(queryset=Stat.objects.all())

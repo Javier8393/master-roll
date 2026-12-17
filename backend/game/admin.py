@@ -8,6 +8,10 @@ class StatAdmin(admin.ModelAdmin):
     list_display = ("name", "code", "order", "is_active")
     list_editable = ("order", "is_active")
 
+    def get_readonly_fields(self, request, obj=None):
+        # Same rule as the API: the game rules refer to stats by code.
+        return ("code",) if obj else ()
+
 
 class RaceModifierInline(admin.TabularInline):
     model = RaceStatModifier

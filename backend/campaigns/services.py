@@ -1,12 +1,13 @@
 """Business logic of the master panel. Views only validate and call these."""
 
-from django.db import transaction
+from django.db import IntegrityError, transaction
+from rest_framework.exceptions import ValidationError
 
 from characters import rules
 from characters.models import Character
 from game.models import Stat
 
-from .models import CampaignEvent
+from .models import Campaign, CampaignCharacter, CampaignEvent
 
 
 def _locked(character_id):
@@ -14,10 +15,43 @@ def _locked(character_id):
 
 
 @transaction.atomic
+def join(campaign, character):
+    """Adds a character to a campaign.
+
+    The campaign row is locked, so concurrent joins are serialised: the
+    capacity and duplicate checks always see the committed participants.
+    """
+    campaign = Campaign.objects.select_for_update().get(pk=campaign.pk)
+    if CampaignCharacter.objects.filter(campaign=campaign, character=character).exists():
+        raise ValidationError({"character": ["Este personaje ya está en la campaña."]})
+    if campaign.character_links.count() >= campaign.max_characters:
+        raise ValidationError("La campaña está completa.")
+    try:
+        with transaction.atomic():
+            CampaignCharacter.objects.create(campaign=campaign, character=character)
+    except IntegrityError:
+        # Safety net: the unique constraint still answers 400, never 500.
+        raise ValidationError({"character": ["Este personaje ya está en la campaña."]}) from None
+    CampaignEvent.objects.create(campaign=campaign, character=character, kind=CampaignEvent.Kind.JOINED,
+                                 message=f"{character.name} se une a la campaña")
+
+
+@transaction.atomic
+def leave(campaign, character, message):
+    """Removes a character from a campaign. Returns False if it was not in it."""
+    campaign = Campaign.objects.select_for_update().get(pk=campaign.pk)
+    deleted, _ = campaign.character_links.filter(character=character).delete()
+    if deleted:
+        CampaignEvent.objects.create(campaign=campaign, character=character, kind=CampaignEvent.Kind.LEFT, message=message)
+    return bool(deleted)
+
+
+@transaction.atomic
 def change_hp(campaign, character, kind, amount):
     character = _locked(character.pk)
     max_hp = rules.max_hp(rules.stat_lines(character, list(Stat.objects.all())))
-    before = character.current_hp
+    # Content changes (e.g. a lower Endurance modifier) can leave HP above the maximum.
+    before = min(character.current_hp, max_hp)
     if kind == "damage":
         character.current_hp = max(before - amount, 0)
         message = f"{character.name} recibe {before - character.current_hp} de daño"
