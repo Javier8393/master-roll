@@ -10,8 +10,8 @@ const database = process.env.E2E_DATABASE_URL
 if (!database) throw new Error('Define E2E_DATABASE_URL: la base de datos de la API que se prueba (se restauran sus datos de demo).')
 
 test.beforeEach(() => {
-  // Every test starts from the same demo data. seed_demo only touches the demo accounts.
-  execSync(`${process.env.E2E_PYTHON ?? '.venv/bin/python'} manage.py seed_demo`, {
+  // Every test starts from the same demo data. --reset only touches the demo accounts.
+  execSync(`${process.env.E2E_PYTHON ?? '.venv/bin/python'} manage.py seed_demo --reset`, {
     cwd: backend,
     stdio: 'ignore',
     env: { ...process.env, DATABASE_URL: database, DEMO_MODE: 'True' },

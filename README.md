@@ -56,10 +56,10 @@ pnpm dev                    # http://localhost:5173, redirige /api al backend
 
 | Comando | Qué hace |
 |---|---|
-| `python manage.py seed_demo` | Crea o restaura **solo** los datos de la demo: las cinco cuentas de demo (con los mismos ids, así no se cierran sus sesiones), sus personajes, las campañas que dirigen y las estadísticas, razas y oficios sembrados. No toca cuentas, personajes, campañas ni contenido de otros usuarios. Se puede ejecutar en cada arranque. |
-| `python manage.py seed_demo --reset` | Reinicio completo explícito: borra **todos** los personajes, campañas y contenido del juego y vuelve a sembrar la demo. Las cuentas de usuario no se borran nunca. |
+| `python manage.py seed_demo` | Crea **solo lo que falta**: el catálogo (estadísticas, razas y oficios), las cinco cuentas de demo y sus personajes y campañas de ejemplo. No borra ni modifica nada que ya exista, así que lo que hagan las visitas con las cuentas de demo se conserva. Se puede ejecutar en cada arranque. Necesita `DEMO_MODE=True`. |
+| `python manage.py seed_demo --reset` | Reinicio explícito de la demo: borra los personajes y campañas de las cuentas de demo, restaura esas cuentas (mismos ids, así no se cierran sus sesiones; contraseña y permisos) y el catálogo sembrado, y vuelve a cargar los datos de ejemplo. Nunca toca cuentas, personajes, campañas ni contenido de otros usuarios. Necesita `DEMO_MODE=True` o `DJANGO_DEBUG=True`. |
 
-Los dos necesitan `DEMO_MODE=True` (o `--force`).
+`--force` se salta esas comprobaciones.
 
 ### Producción
 
@@ -97,6 +97,7 @@ Los errores tienen siempre la forma `{"detail": "mensaje"}` y, en los de validac
 |---|---|---|---|
 | POST | `auth/register/`, `auth/login/`, `auth/refresh/`, `auth/logout/` | Público | Cuenta y sesión. Login y registro: 20/min por IP y 20/min por usuario; refresco y logout: 60/min por IP |
 | GET | `auth/me/` | Usuario | Usuario actual y permisos |
+| GET | `health/` | Público | 200 `{"status": "ok"}` si la API y la base de datos responden; 503 `{"status": "error", "database": "unavailable"}` si la base de datos no |
 | GET · POST · PATCH · DELETE | `stats/`, `races/`, `jobs/` | Leer: usuario · escribir: admin | Contenido del juego; borrar algo en uso devuelve 409 |
 | GET · POST · PATCH · DELETE | `characters/` | Dueño | Personajes propios (borrar = desactivar) |
 | POST | `characters/{id}/spend-points/` | Dueño | Gastar puntos de nivel |

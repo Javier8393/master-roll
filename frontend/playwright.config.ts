@@ -4,7 +4,7 @@ import { defineConfig, devices } from '@playwright/test'
 // tests (see README, "Pruebas end-to-end"):
 //   E2E_BASE_URL       frontend URL (default http://localhost:5173)
 //   E2E_DATABASE_URL   database of that API; every test restores the demo
-//                      data in it with `manage.py seed_demo` (required)
+//                      data in it with `manage.py seed_demo --reset` (required)
 //   E2E_PYTHON         Python of the backend (default .venv/bin/python)
 //   E2E_SLOWMO_FACTOR  multiplies the timeouts on a loaded machine (default 1)
 const factor = Number(process.env.E2E_SLOWMO_FACTOR ?? 1)

@@ -1,16 +1,22 @@
-"""Loads the fictional demo data. Safe to run on every start.
+"""Loads the fictional demo data.
 
-    python manage.py seed_demo           # creates or restores the demo data
-    python manage.py seed_demo --reset   # wipes ALL game data first (explicit)
+    python manage.py seed_demo           # creates what is missing (safe on every start)
+    python manage.py seed_demo --reset   # wipes and reloads the demo data
 
-Without ``--reset`` the command only touches data owned by the demo:
-the five demo accounts (kept with the same ids, so open sessions survive),
-their characters and the campaigns they run, and the seeded stats, races
-and jobs (matched by code or name). Accounts, characters, campaigns and
-content created by anyone else are never modified.
+Without ``--reset`` the command never deletes or overwrites anything: it
+creates the stats, races and jobs of the catalogue, the five demo accounts
+and their sample characters and campaigns only when they do not exist yet.
+Whatever visitors did with the demo accounts is kept.
 
-``--reset`` deletes every character, campaign and game content row before
-seeding (user accounts are kept). Both modes need DEMO_MODE=True or --force.
+``--reset`` restores the demo to its initial state: it deletes the
+characters and campaigns owned by the demo accounts, resets those accounts
+(same ids, so open sessions survive; password and permissions restored)
+and the seeded catalogue, and loads the sample data again. Accounts,
+characters, campaigns and content of anyone else are never touched.
+
+Without ``--reset`` it needs DEMO_MODE=True (it creates accounts with public
+passwords); ``--reset`` needs DEMO_MODE=True or DEBUG=True. ``--force``
+skips both checks.
 
 All names, characters and campaigns are invented for the demo.
 """
@@ -21,7 +27,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
 from campaigns import services
-from campaigns.models import Campaign, CampaignCharacter, CampaignEvent
+from campaigns.models import Campaign
 from characters import rules
 from characters.models import Character, CharacterStatAllocation
 from game.demo import DEMO_PASSWORD
@@ -84,99 +90,111 @@ CAMPAIGNS = [
 
 
 class Command(BaseCommand):
-    help = "Carga o restaura los datos ficticios de demostración sin tocar los datos de otros usuarios."
+    help = "Crea los datos ficticios de demostración que falten; con --reset, los restaura."
 
     def add_arguments(self, parser):
-        parser.add_argument("--force", action="store_true", help="Ejecutar aunque DEMO_MODE esté desactivado.")
+        parser.add_argument("--force", action="store_true", help="Ejecutar aunque DEMO_MODE (o DEBUG, con --reset) esté desactivado.")
         parser.add_argument("--reset", action="store_true",
-                            help="Borra TODOS los personajes, campañas y contenido del juego antes de cargar la demo.")
+                            help="Borra y vuelve a cargar los datos de las cuentas de demo y el catálogo sembrado.")
 
     @transaction.atomic
     def handle(self, *args, **options):
-        if not (settings.DEMO_MODE or options["force"]):
-            raise CommandError("Este comando restaura los datos de demostración. Actívalo con DEMO_MODE=True o usa --force.")
-        if options["reset"]:
-            self._wipe_game_data()
-        users = self._demo_users()
-        # Only demo-owned rows: campaigns run by demo accounts (their links and
-        # log go with them) and characters of demo accounts.
-        Campaign.objects.filter(master__in=users.values()).delete()
-        Character.objects.filter(user__in=users.values()).delete()
-        stats, races, jobs = self._content()
-        characters = self._characters(users, stats, races, jobs)
-        self._campaigns(users, characters)
+        reset, force = options["reset"], options["force"]
+        if reset and not (settings.DEMO_MODE or settings.DEBUG or force):
+            raise CommandError("--reset borra los datos de demo. Solo con DEMO_MODE=True o DEBUG=True (o --force).")
+        if not reset and not (settings.DEMO_MODE or force):
+            raise CommandError("Las cuentas de demo tienen contraseñas públicas. Actívalo con DEMO_MODE=True o usa --force.")
+
+        users, new_users = self._demo_users(reset)
+        if reset:
+            # Only rows owned by the demo accounts: the campaigns they run (with
+            # their participants and log) and their characters.
+            Campaign.objects.filter(master__in=users.values()).delete()
+            Character.objects.filter(user__in=users.values()).delete()
+        stats, races, jobs = self._content(reset)
+        characters, created = self._characters(users, stats, races, jobs)
+        campaigns = self._campaigns(users, characters)
         self.stdout.write(self.style.SUCCESS(
-            f"Demo cargada: {len(USERS)} usuarios (contraseña {DEMO_PASSWORD}), {len(CHARACTERS)} personajes, {len(CAMPAIGNS)} campañas."
+            f"Demo {'restaurada' if reset else 'comprobada'}: {new_users} cuentas, {created} personajes y "
+            f"{campaigns} campañas creados (contraseña de las cuentas de demo: {DEMO_PASSWORD})."
         ))
 
-    def _wipe_game_data(self):
-        CampaignEvent.objects.all().delete()
-        CampaignCharacter.objects.all().delete()
-        Campaign.objects.all().delete()
-        Character.objects.all().delete()
-        RaceStatModifier.objects.all().delete()
-        JobStatModifier.objects.all().delete()
-        Race.objects.all().delete()
-        Job.objects.all().delete()
-        Stat.objects.all().delete()
-
-    def _demo_users(self):
+    def _demo_users(self, reset):
         User = get_user_model()
-        users = {}
+        users, created = {}, 0
         for username, email, is_master, is_admin in USERS:
-            user = User.objects.filter(username=username).first() or User(username=username)
-            user.email, user.is_master, user.is_admin, user.is_active = email, is_master, is_admin, True
-            user.set_password(DEMO_PASSWORD)
-            user.save()  # is_staff follows is_admin (User.save)
+            user = User.objects.filter(username=username).first()
+            if user is None or reset:
+                user = user or User(username=username)
+                created += user.pk is None
+                user.email, user.is_master, user.is_admin, user.is_active = email, is_master, is_admin, True
+                user.set_password(DEMO_PASSWORD)
+                user.save()  # is_staff follows is_admin (User.save)
             users[username] = user
-        return users
+        return users, created
 
-    def _content(self):
+    def _content(self, reset):
+        """Catalogue rows are created if missing; only --reset restores their values."""
+        def put(model, lookup, defaults):
+            if reset:
+                return model.objects.update_or_create(**lookup, defaults=defaults)
+            return model.objects.get_or_create(**lookup, defaults=defaults)
+
         stats = {}
         for i, (code, name, desc) in enumerate(STATS):
-            stats[code], _ = Stat.objects.update_or_create(
-                code=code, defaults={"name": name, "description": desc, "order": i, "is_active": True})
+            stats[code], _ = put(Stat, {"code": code}, {"name": name, "description": desc, "order": i, "is_active": True})
         races = {}
         for name, desc, skill, mods in RACES:
-            races[name], _ = Race.objects.update_or_create(
-                name=name, defaults={"description": desc, "racial_skill": skill, "playable": True, "is_active": True})
-            races[name].modifiers.all().delete()
-            RaceStatModifier.objects.bulk_create(RaceStatModifier(race=races[name], stat=stats[c], value=v) for c, v in mods.items())
-        Race.objects.update_or_create(name="Dragón antiguo", defaults={
-            "description": "Raza no jugable reservada para enemigos.", "racial_skill": "", "playable": False, "is_active": True})
+            races[name], created = put(Race, {"name": name}, {"description": desc, "racial_skill": skill, "playable": True, "is_active": True})
+            if created or reset:
+                races[name].modifiers.all().delete()
+                RaceStatModifier.objects.bulk_create(RaceStatModifier(race=races[name], stat=stats[c], value=v) for c, v in mods.items())
+        put(Race, {"name": "Dragón antiguo"}, {"description": "Raza no jugable reservada para enemigos.", "racial_skill": "", "playable": False, "is_active": True})
         jobs = {}
         for name, desc, skill, mods in JOBS:
-            jobs[name], _ = Job.objects.update_or_create(
-                name=name, defaults={"description": desc, "job_skill": skill, "is_active": True})
-            jobs[name].modifiers.all().delete()
-            JobStatModifier.objects.bulk_create(JobStatModifier(job=jobs[name], stat=stats[c], value=v) for c, v in mods.items())
+            jobs[name], created = put(Job, {"name": name}, {"description": desc, "job_skill": skill, "is_active": True})
+            if created or reset:
+                jobs[name].modifiers.all().delete()
+                JobStatModifier.objects.bulk_create(JobStatModifier(job=jobs[name], stat=stats[c], value=v) for c, v in mods.items())
         return stats, races, jobs
 
     def _characters(self, users, stats, races, jobs):
+        """Sample characters that do not exist yet (matched by owner and name)."""
         all_stats = list(Stat.objects.all())
-        characters = {}
+        characters, created = {}, 0
         for owner, name, gender, age, race, job, allocs in CHARACTERS:
+            existing = Character.objects.filter(user=users[owner], name=name, is_active=True).first()
+            if existing:
+                characters[name] = existing
+                continue
             c = Character.objects.create(user=users[owner], name=name, gender=gender, age=age, race=races[race], job=jobs[job])
             CharacterStatAllocation.objects.bulk_create(CharacterStatAllocation(character=c, stat=stats[s], value=v) for s, v in allocs.items())
             c = Character.objects.prefetch_related("race__modifiers", "job__modifiers", "allocations").get(pk=c.pk)
             c.current_hp = rules.max_hp(rules.stat_lines(c, all_stats))
             c.save(update_fields=["current_hp"])
             characters[name] = c
-        return characters
+            created += 1
+        return characters, created
 
     def _campaigns(self, users, characters):
+        """Sample campaigns that do not exist yet, with their participants and a few sessions played."""
+        created = {}
         for name, desc, difficulty, master, members in CAMPAIGNS:
+            if Campaign.objects.filter(master=users[master], name=name, is_active=True).exists():
+                continue
             campaign = Campaign.objects.create(name=name, description=desc, difficulty=difficulty, master=users[master])
+            created[name] = campaign
             for member in members:
-                services.join(campaign, characters[member])
+                if not campaign.character_links.filter(character=characters[member]).exists():
+                    services.join(campaign, characters[member])
 
-        # A few sessions already played, so the demo shows progress.
-        valdren = Campaign.objects.get(name="La cripta de Valdren", master=users["master"])
-        for member in ["Elandra Vientoalto", "Thorgar Martillo de Hierro", "Hilda la Serena", "Kael Sombrafría"]:
-            services.grant_experience(valdren, characters[member], 150)
-        services.change_hp(valdren, characters["Thorgar Martillo de Hierro"], "damage", 45)
-        services.change_hp(valdren, characters["Kael Sombrafría"], "damage", 30)
-        services.change_hp(valdren, characters["Thorgar Martillo de Hierro"], "heal", 20)
-        sal = Campaign.objects.get(name="Sal y acero", master=users["master"])
-        services.grant_experience(sal, characters["Grukka"], 60)
-        services.change_hp(sal, characters["Mira Piesligeros"], "damage", 15)
+        if valdren := created.get("La cripta de Valdren"):
+            for member in ["Elandra Vientoalto", "Thorgar Martillo de Hierro", "Hilda la Serena", "Kael Sombrafría"]:
+                services.grant_experience(valdren, characters[member], 150)
+            services.change_hp(valdren, characters["Thorgar Martillo de Hierro"], "damage", 45)
+            services.change_hp(valdren, characters["Kael Sombrafría"], "damage", 30)
+            services.change_hp(valdren, characters["Thorgar Martillo de Hierro"], "heal", 20)
+        if sal := created.get("Sal y acero"):
+            services.grant_experience(sal, characters["Grukka"], 60)
+            services.change_hp(sal, characters["Mira Piesligeros"], "damage", 15)
+        return len(created)
