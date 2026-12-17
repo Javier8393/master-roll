@@ -57,7 +57,7 @@ pnpm dev                    # http://localhost:5173, redirige /api al backend
 | Comando | Qué hace |
 |---|---|
 | `python manage.py seed_demo` | Crea **solo lo que falta**: el catálogo (estadísticas, razas y oficios), las cinco cuentas de demo y sus personajes y campañas de ejemplo. No borra ni modifica nada que ya exista, así que lo que hagan las visitas con las cuentas de demo se conserva. Se puede ejecutar en cada arranque. Necesita `DEMO_MODE=True`. |
-| `python manage.py seed_demo --reset` | Reinicio explícito de la demo: borra los personajes y campañas de las cuentas de demo, restaura esas cuentas (mismos ids, así no se cierran sus sesiones; contraseña y permisos) y el catálogo sembrado, y vuelve a cargar los datos de ejemplo. Nunca toca cuentas, personajes, campañas ni contenido de otros usuarios. Necesita `DEMO_MODE=True` o `DJANGO_DEBUG=True`. |
+| `python manage.py seed_demo --reset` | Reinicio explícito de la demo: borra los personajes y campañas de las cuentas de demo, restaura esas cuentas (mismos ids, así no se cierran sus sesiones; contraseña y permisos) y el catálogo sembrado, y vuelve a cargar los datos de ejemplo. Las cuentas de demo se reconocen por su nombre **y** el correo `@demo.local`: una cuenta real con el mismo nombre nunca se modifica. Nunca toca cuentas, personajes, campañas ni contenido de otros usuarios. Necesita `DEMO_MODE=True` (no basta con `DJANGO_DEBUG`: una base de desarrollo puede tener cuentas reales). |
 
 `--force` se salta esas comprobaciones.
 

@@ -2,6 +2,9 @@
 
 DEMO_PASSWORD = "demo-master-roll"
 
+# Demo accounts are recognised by this email domain, never by username alone.
+DEMO_EMAIL_DOMAIN = "@demo.local"
+
 # Accounts offered on the login page when DEMO_MODE is on.
 DEMO_LOGIN_ACCOUNTS = [
     {"username": "jugadora", "label": "Jugadora", "description": "Crea personajes y únete a campañas."},

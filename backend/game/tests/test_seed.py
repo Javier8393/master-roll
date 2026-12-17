@@ -77,11 +77,47 @@ def test_refuses_to_run_outside_demo_mode(db, settings):
         call_command("seed_demo", verbosity=0)
 
 
-def test_reset_refused_unless_demo_mode_or_debug(db, settings):
+def test_reset_refused_without_demo_mode_even_with_debug(db, settings):
     settings.DEMO_MODE = False
-    settings.DEBUG = False
+    settings.DEBUG = True  # a development database may hold real accounts
     with pytest.raises(CommandError):
         call_command("seed_demo", reset=True, verbosity=0)
-    settings.DEBUG = True
+    settings.DEMO_MODE = True
     call_command("seed_demo", reset=True, verbosity=0)
     assert Character.objects.filter(name="Elandra Vientoalto").exists()
+
+
+def test_real_account_with_a_demo_username_is_never_taken_over(demo, settings):
+    settings.DEMO_MODE = True
+    # The session already holds the demo: move the demo «admin» out of the way
+    # so a real account can own that username, as on a development database.
+    User.objects.filter(username="admin").update(username="admin-demo-anterior", email="anterior@demo.local")
+    boss = User.objects.create_superuser(username="admin", email="boss@company.io", password="una-clave-real-larga")
+    call_command("seed_demo", verbosity=0)
+    Campaign.objects.create(name="Campaña real", master=boss)
+    call_command("seed_demo", reset=True, verbosity=0)
+    boss.refresh_from_db()
+    assert boss.email == "boss@company.io" and boss.is_superuser and boss.check_password("una-clave-real-larga")
+    assert Campaign.objects.filter(name="Campaña real", master=boss).exists()
+    assert not User.objects.filter(email="admin@demo.local").exists()
+    assert User.objects.filter(username="jugadora", email="jugadora@demo.local").exists()
+
+
+def test_recreating_a_closed_sample_campaign_does_not_change_existing_characters(demo, settings):
+    settings.DEMO_MODE = True
+    from characters.models import Character as C
+    before = {c.name: (c.level, c.experience, c.current_hp) for c in C.objects.all()}
+    Campaign.objects.filter(name="La cripta de Valdren").update(is_active=False)
+    call_command("seed_demo", verbosity=0)
+    call_command("seed_demo", verbosity=0)
+    after = {c.name: (c.level, c.experience, c.current_hp) for c in C.objects.all()}
+    assert after == before
+
+
+def test_reset_survives_stats_renamed_by_an_admin(demo, settings):
+    settings.DEMO_MODE = True
+    Stat.objects.filter(code="strength").update(name="Potencia")
+    Stat.objects.filter(code="luck").update(name="Fuerza")
+    call_command("seed_demo", reset=True, verbosity=0)
+    assert Stat.objects.get(code="strength").name == "Fuerza"
+    assert Stat.objects.get(code="luck").name == "Suerte"

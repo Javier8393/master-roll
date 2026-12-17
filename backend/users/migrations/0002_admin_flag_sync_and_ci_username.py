@@ -9,6 +9,9 @@ from django.db.models.functions import Lower
 def sync_admin_flags(apps, schema_editor):
     """Django admin access now follows is_admin (see User.save)."""
     User = apps.get_model('users', 'User')
+    # Before this change createsuperuser left is_admin=False: keep existing
+    # superusers as administrators instead of demoting them.
+    User.objects.filter(is_superuser=True).update(is_admin=True)
     User.objects.filter(is_admin=True).update(is_staff=True)
     User.objects.filter(is_admin=False).update(is_staff=False, is_superuser=False)
 
