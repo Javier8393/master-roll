@@ -1,3 +1,7 @@
+# Development stack: PostgreSQL + Django API + Vite dev server.
+#   cp .env.example .env   (and set DJANGO_SECRET_KEY)
+#   docker compose up --build
+# Frontend: http://localhost:5173   API docs: http://localhost:8000/api/v1/docs/
 services:
 
   db:
@@ -10,22 +14,36 @@ services:
       - postgres_data:/var/lib/postgresql/data
     ports:
       - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}"]
+      interval: 5s
+      retries: 10
 
   backend:
     build: ./backend
-    command: python manage.py runserver 0.0.0.0:8000
+    # Applies migrations and, in demo mode, loads the demo data before starting.
+    command: >
+      sh -c "python manage.py migrate --noinput &&
+             if [ \"$$DEMO_MODE\" = \"True\" ]; then python manage.py seed_demo; fi &&
+             python manage.py runserver 0.0.0.0:8000"
     volumes:
       - ./backend:/app
     ports:
       - "8000:8000"
     env_file:
       - .env
+    environment:
+      DB_HOST: db
+      DB_PORT: 5432
     depends_on:
-      - db
+      db:
+        condition: service_healthy
 
   frontend:
     build: ./frontend
     command: pnpm dev --host
+    environment:
+      MR_BACKEND_URL: http://backend:8000
     volumes:
       - ./frontend:/app
       - /app/node_modules

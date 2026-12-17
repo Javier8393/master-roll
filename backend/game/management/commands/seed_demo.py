@@ -56,13 +56,13 @@ USERS = [
 
 CHARACTERS = [
     # owner, name, gender, age, race, job, allocations
-    ("jugadora", "Elandra Vientoalto", "female", 142, "Elfo", "Mago", {"intelligence": 4, "endurance": 3, "perception": 3}),
-    ("jugadora", "Mira Piesligeros", "female", 27, "Mediano", "Pícaro", {"agility": 4, "dexterity": 3, "luck": 3}),
+    ("jugadora", "Elandra Vientoalto", "female", 142, "Elfo", "Mago", {"intelligence": 4, "endurance": 5, "perception": 1}),
+    ("jugadora", "Mira Piesligeros", "female", 27, "Mediano", "Pícaro", {"agility": 3, "dexterity": 2, "luck": 2, "endurance": 3}),
     ("bruno", "Thorgar Martillo de Hierro", "male", 96, "Enano", "Guerrero", {"strength": 5, "endurance": 5}),
-    ("bruno", "Kael Sombrafría", "male", 31, "Humano", "Explorador", {"dexterity": 4, "perception": 4, "agility": 2}),
+    ("bruno", "Kael Sombrafría", "male", 31, "Humano", "Explorador", {"dexterity": 3, "perception": 3, "endurance": 4}),
     ("carla", "Hilda la Serena", "female", 38, "Humano", "Clérigo", {"charisma": 4, "endurance": 4, "intelligence": 2}),
     ("carla", "Grukka", "female", 22, "Orco", "Guerrero", {"strength": 4, "endurance": 4, "agility": 2}),
-    ("master", "Fenwick el Tuerto", "male", 54, "Mediano", "Explorador", {"perception": 5, "luck": 5}),
+    ("master", "Fenwick el Tuerto", "male", 54, "Mediano", "Explorador", {"perception": 4, "luck": 2, "endurance": 4}),
 ]
 
 CAMPAIGNS = [
@@ -140,7 +140,7 @@ class Command(BaseCommand):
         services.change_hp(valdren, characters["Thorgar Martillo de Hierro"], "heal", 20)
         sal = Campaign.objects.get(name="Sal y acero")
         services.grant_experience(sal, characters["Grukka"], 60)
-        services.change_hp(sal, characters["Mira Piesligeros"], "damage", 25)
+        services.change_hp(sal, characters["Mira Piesligeros"], "damage", 15)
 
         self.stdout.write(self.style.SUCCESS(
             f"Demo cargada: {len(USERS)} usuarios (contraseña {DEMO_PASSWORD}), {len(CHARACTERS)} personajes, {len(CAMPAIGNS)} campañas."
