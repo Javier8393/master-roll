@@ -1,0 +1,8 @@
+# Linter for the backend: `ruff check .` (installed from requirements-dev.txt).
+# The codebase favours long, single-line data tables and calls.
+line-length = 170
+target-version = "py312"
+extend-exclude = ["*/migrations/*"]
+
+[lint]
+select = ["E", "F", "W", "I", "B", "UP", "DJ"]

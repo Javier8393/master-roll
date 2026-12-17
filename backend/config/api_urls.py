@@ -9,6 +9,7 @@ from rest_framework.routers import DefaultRouter
 
 from campaigns.views import CampaignViewSet
 from characters.views import CharacterViewSet
+from game.demo import DEMO_LOGIN_ACCOUNTS, DEMO_PASSWORD
 from game.views import JobViewSet, RaceViewSet, StatViewSet
 from users.views import AdminUserViewSet, LoginView, LogoutView, MeView, RefreshView, RegisterView
 
@@ -32,11 +33,7 @@ def demo_info(request):
         return Response({"enabled": False})
     return Response({
         "enabled": True,
-        "accounts": [
-            {"username": "jugadora", "password": "demo-master-roll", "label": "Jugadora", "description": "Crea personajes y únete a campañas."},
-            {"username": "master", "password": "demo-master-roll", "label": "Máster", "description": "Dirige campañas: daño, curación y experiencia."},
-            {"username": "admin", "password": "demo-master-roll", "label": "Administrador", "description": "Gestiona razas, oficios, estadísticas y usuarios."},
-        ],
+        "accounts": [{**account, "password": DEMO_PASSWORD} for account in DEMO_LOGIN_ACCOUNTS],
     })
 
 

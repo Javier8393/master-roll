@@ -1,7 +1,7 @@
 from django.contrib.auth import get_user_model
 from drf_spectacular.utils import extend_schema, inline_serializer
 from rest_framework import generics, mixins, serializers, status, viewsets
-from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
@@ -11,6 +11,7 @@ from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
 from .permissions import IsGameAdmin
 from .serializers import AdminUserSerializer, RegisterSerializer, UserSerializer
+from .throttles import LoginUsernameThrottle
 
 User = get_user_model()
 
@@ -33,19 +34,29 @@ class RegisterView(generics.CreateAPIView):
 
 
 class LoginView(TokenObtainPairView):
-    throttle_classes = [ScopedRateThrottle]
+    throttle_classes = [ScopedRateThrottle, LoginUsernameThrottle]
     throttle_scope = "auth"
 
 
 class RefreshView(TokenRefreshView):
+    # Own budget: refreshing the session must not use up the login attempts.
     throttle_classes = [ScopedRateThrottle]
-    throttle_scope = "auth"
+    throttle_scope = "refresh"
 
 
 class LogoutView(APIView):
-    """Blacklists the refresh token so it cannot be used again."""
+    """Blacklists the refresh token so it cannot be used again.
 
-    permission_classes = [IsAuthenticated]
+    The refresh token itself is the credential (as in token revocation,
+    RFC 7009): logging out must work even when the access token has
+    already expired, so no authentication is required. Whoever holds a
+    refresh token could use it anyway, so revoking it gives nothing away.
+    """
+
+    authentication_classes = []
+    permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "refresh"
 
     @extend_schema(request=inline_serializer("LogoutRequest", {"refresh": serializers.CharField()}), responses={205: None, 400: None})
     def post(self, request):
@@ -73,11 +84,3 @@ class AdminUserViewSet(mixins.ListModelMixin, mixins.UpdateModelMixin, mixins.Re
     serializer_class = AdminUserSerializer
     permission_classes = [IsGameAdmin]
 
-    def perform_update(self, serializer):
-        if serializer.instance == self.request.user and (
-            serializer.validated_data.get("is_admin") is False or serializer.validated_data.get("is_active") is False
-        ):
-            from rest_framework.exceptions import ValidationError
-
-            raise ValidationError("No puedes quitarte a ti mismo los permisos de administrador ni desactivar tu cuenta.")
-        serializer.save()
