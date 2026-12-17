@@ -57,6 +57,7 @@ def test_reset_reloads_demo_data_and_keeps_real_users_data(demo):
     real_campaign = Campaign.objects.create(name="Mesa real", master=real)
     _character(User.objects.get(username="jugadora"), "Basura de la demo")
     demo_ids = dict(User.objects.filter(username__in=["jugadora", "master", "admin"]).values_list("username", "id"))
+    User.objects.filter(username="admin").update(is_superuser=True)
 
     call_command("seed_demo", force=True, reset=True, verbosity=0)
 
@@ -66,6 +67,8 @@ def test_reset_reloads_demo_data_and_keeps_real_users_data(demo):
     assert Campaign.objects.filter(pk=real_campaign.pk).exists()
     # Demo accounts keep their ids, so open sessions stay valid.
     assert dict(User.objects.filter(username__in=demo_ids).values_list("username", "id")) == demo_ids
+    admin = User.objects.get(username="admin")
+    assert admin.is_staff and not admin.is_superuser  # public password: never a superuser
 
 
 def test_refuses_to_run_outside_demo_mode(db, settings):

@@ -128,6 +128,8 @@ class Command(BaseCommand):
                 user = user or User(username=username)
                 created += user.pk is None
                 user.email, user.is_master, user.is_admin, user.is_active = email, is_master, is_admin, True
+                # The demo passwords are public: demo accounts are never superusers.
+                user.is_superuser = False
                 user.set_password(DEMO_PASSWORD)
                 user.save()  # is_staff follows is_admin (User.save)
             users[username] = user
