@@ -46,7 +46,7 @@ jobs:
         env:
           DJANGO_DEBUG: "False"
           DJANGO_SECRET_KEY: ci-only-${{ github.run_id }}-a-long-random-looking-secret-key-value
-      - name: Dependency audit (reported, does not block: advisories appear without code changes)
+      - name: "Dependency audit (reported, does not block: advisories appear without code changes)"
         continue-on-error: true
         run: pip install pip-audit && pip-audit -r requirements.txt
 
@@ -70,7 +70,7 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
-      - name: Dependency audit (reported, does not block: advisories appear without code changes)
+      - name: "Dependency audit (reported, does not block: advisories appear without code changes)"
         continue-on-error: true
         run: pnpm audit --prod
 
@@ -127,7 +127,7 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm exec playwright install --with-deps chromium
           pnpm dev --host 127.0.0.1 --port 5173 --strictPort &
-          npx --yes wait-on -t 60000 http://127.0.0.1:5173 http://127.0.0.1:8000/api/v1/health/
+          npx --yes wait-on -t 60000 http://127.0.0.1:5173 http-get://127.0.0.1:8000/api/v1/health/
       - name: End-to-end tests
         working-directory: frontend
         run: pnpm e2e
