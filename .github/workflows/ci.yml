@@ -94,6 +94,8 @@ jobs:
       DJANGO_SECRET_KEY: ci-only-secret
       DJANGO_DEBUG: "True"
       DEMO_MODE: "True"
+      # Both browser projects share one IP. Backend tests verify the default limits.
+      AUTH_THROTTLE_RATE: 60/min
       DATABASE_URL: postgres://masterroll:masterroll@localhost:5432/masterroll_e2e
       E2E_DATABASE_URL: postgres://masterroll:masterroll@localhost:5432/masterroll_e2e
       E2E_BASE_URL: http://127.0.0.1:5173
