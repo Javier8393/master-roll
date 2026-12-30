@@ -1,3 +1,5 @@
+from hashlib import sha256
+
 from rest_framework.throttling import SimpleRateThrottle
 
 
@@ -13,4 +15,6 @@ class LoginUsernameThrottle(SimpleRateThrottle):
         username = request.data.get("username") if hasattr(request.data, "get") else None
         if not username or not isinstance(username, str):
             return None
-        return self.cache_format % {"scope": self.scope, "ident": username.strip().lower()}
+        # A mistyped login (e.g. an alias with spaces) must still be a valid cache key.
+        ident = sha256(username.strip().lower().encode()).hexdigest()
+        return self.cache_format % {"scope": self.scope, "ident": ident}

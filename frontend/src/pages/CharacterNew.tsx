@@ -3,9 +3,10 @@ import { useNavigate } from 'react-router-dom'
 import { parseError } from '../api/client'
 import { characters } from '../api/services'
 import type { Gender, Job, Race, Stat } from '../api/types'
+import { DerivedStats } from '../components/Progression'
 import StatAllocator from '../components/StatAllocator'
 import { ErrorState, Field, PageHeader, Spinner } from '../components/ui'
-import { maxHp, pointsLeft, previewStats, STARTING_POINTS } from '../lib/rules'
+import { maxHp, pointsLeft, previewDerived, previewStats, STARTING_POINTS } from '../lib/rules'
 import { useApi } from '../lib/useApi'
 
 const STEPS = ['Identidad', 'Raza', 'Oficio', 'Puntos'] as const
@@ -90,13 +91,13 @@ export default function CharacterNew() {
       <PageHeader eyebrow="Nuevo personaje" title={identity.name.trim() || 'Crear personaje'} back={{ to: '/personajes', label: 'Personajes' }} />
       <ol className="mb-8 grid grid-cols-4 gap-2" aria-label="Pasos">
         {STEPS.map((label, i) => (
-          <li key={label} aria-current={i === step ? 'step' : undefined} className={`border-t-2 pt-2 text-xs sm:text-sm ${i <= step ? 'border-gold-400 text-gold-300' : 'border-night-700 text-slate-500'}`}>
+          <li key={label} aria-current={i === step ? 'step' : undefined} className={`border-t-2 pt-2 text-xs sm:text-sm ${i <= step ? 'border-brand-400 text-brand-300' : 'border-night-700 text-slate-500'}`}>
             <span className="font-mono">{i + 1}.</span> {label}
           </li>
         ))}
       </ol>
 
-      <form onSubmit={submit} className="grid gap-6 lg:grid-cols-[1fr_20rem]" noValidate>
+      <form onSubmit={submit} className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]" noValidate>
         <div className="card p-5 sm:p-6">
           {step === 0 && (
             <fieldset className="grid gap-4 sm:grid-cols-2">
@@ -117,13 +118,13 @@ export default function CharacterNew() {
               </Field>
             </fieldset>
           )}
-          {step === 1 && <Picker legend="Elige una raza" items={playableRaces} selected={raceId} onSelect={setRaceId} ability={(r) => r.racial_skill} error={errors.race} />}
-          {step === 2 && <Picker legend="Elige un oficio" items={jobs.data ?? []} selected={jobId} onSelect={setJobId} ability={(j) => j.job_skill} error={errors.job} />}
+          {step === 1 && <Picker legend="Elige una raza" items={playableRaces} selected={raceId} onSelect={setRaceId} ability={(r) => r.abilities[0]?.name ?? r.racial_skill} error={errors.race} />}
+          {step === 2 && <Picker legend="Elige un oficio" items={jobs.data ?? []} selected={jobId} onSelect={setJobId} ability={(j) => j.abilities.find((a) => a.level === 1)?.name ?? j.job_skill} error={errors.job} />}
           {step === 3 && (
             <fieldset>
               <legend className="text-xl font-display">Reparte {STARTING_POINTS} puntos</legend>
               <p className="mt-1 mb-4 text-sm text-slate-400">
-                Te quedan <strong className="text-gold-300" aria-live="polite">{left}</strong>. Los puntos son permanentes; al subir de nivel ganarás 5 más.
+                Te quedan <strong className="text-brand-300" aria-live="polite">{left}</strong>. Los puntos son permanentes; al subir de nivel ganarás 5 más.
               </p>
               <StatAllocator lines={lines} extra={allocated} left={left} onChange={(id, v) => setAllocated({ ...allocated, [id]: v })} />
             </fieldset>
@@ -154,6 +155,7 @@ export default function CharacterNew() {
               </li>
             ))}
           </ul>
+          {step === 3 && <div className="mt-4"><DerivedStats values={previewDerived(lines)} /></div>}
         </aside>
       </form>
     </>
@@ -177,14 +179,17 @@ function Picker<T extends Race | Job>({ legend, items, selected, onSelect, abili
           const checked = item.id === selected
           const ability = getAbility(item)
           return (
-            <label key={item.id} className={`cursor-pointer rounded-xl border p-4 transition has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-gold-400 ${checked ? 'border-gold-400 bg-gold-400/10' : 'border-night-600 hover:border-night-600 hover:bg-night-800'}`}>
+            <label key={item.id} className={`cursor-pointer rounded-xl border p-4 transition has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-brand-400 ${checked ? 'border-brand-400 bg-brand-400/10' : 'border-night-600 hover:border-night-600 hover:bg-night-800'}`}>
               <input type="radio" name={legend} className="sr-only" checked={checked} onChange={() => onSelect(item.id)} />
               <span className="flex items-center justify-between font-semibold text-slate-100">
                 {item.name}
-                {checked && <span className="text-gold-300" aria-hidden="true">✓</span>}
+                {checked && <span className="text-brand-300" aria-hidden="true">✓</span>}
               </span>
               <span className="mt-1 block text-sm text-slate-400">{item.description}</span>
               {ability && <span className="mt-2 block text-xs text-arcane-400">Habilidad: {ability}</span>}
+              {'specializations' in item && item.specializations.length > 0 && (
+                <span className="mt-2 block text-xs text-brand-300">Nv. 5 · {item.specializations.map((b) => b.name).join(' / ')}</span>
+              )}
               <span className="mt-3 flex flex-wrap gap-1.5">
                 {item.modifiers.map((m) => (
                   <span key={m.stat} className={`rounded-md bg-night-950/60 px-2 py-0.5 font-mono text-xs ${m.value < 0 ? 'text-ember-500' : 'text-moss-500'}`}>

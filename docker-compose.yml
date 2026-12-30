@@ -25,13 +25,15 @@ services:
 
   backend:
     build: ./backend
+    # Docker Desktop can start existing containers before Postgres is ready.
+    restart: "on-failure:5"
     # Applies migrations before starting. Data is never seeded or deleted here.
     command: >
       sh -c "sh release.sh && python manage.py runserver 0.0.0.0:8000"
     volumes:
       - ./backend:/app
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     env_file:
       - .env
     environment:
@@ -52,9 +54,10 @@ services:
       - ./frontend:/app
       - /app/node_modules
     ports:
-      - "5173:5173"
+      - "127.0.0.1:5173:5173"
     depends_on:
       - backend
 
 volumes:
   postgres_data:
+    name: ${DB_VOLUME_NAME:-${COMPOSE_PROJECT_NAME}_postgres_data}

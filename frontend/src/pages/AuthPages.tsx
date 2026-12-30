@@ -9,7 +9,7 @@ function AuthShell({ title, subtitle, children }: { title: string; subtitle: str
   return (
     <main id="main" className="mx-auto grid min-h-dvh max-w-6xl items-center gap-10 px-4 py-10 lg:grid-cols-[1.1fr_1fr]">
       <section className="hidden lg:block">
-        <D20 className="size-20 text-gold-400 drop-shadow-[0_0_25px_rgb(238_197_94/0.35)]" />
+        <D20 className="size-20 text-brand-400 drop-shadow-[0_0_25px_rgb(236_53_70/0.35)]" />
         <p className="eyebrow mt-8">Gestor de campañas de rol de mesa</p>
         <h1 className="mt-3 text-5xl leading-tight">Tu mesa de rol, sin hojas de papel perdidas.</h1>
         <ul className="mt-8 space-y-3 text-slate-300">
@@ -20,7 +20,7 @@ function AuthShell({ title, subtitle, children }: { title: string; subtitle: str
       </section>
       <section className="card mx-auto w-full max-w-md p-6 sm:p-8">
         <div className="mb-6 flex items-center gap-3 lg:hidden">
-          <D20 className="size-10 text-gold-400" />
+          <D20 className="size-10 text-brand-400" />
           <span className="font-display text-xl font-bold">Master Roll</span>
         </div>
         <h2 className="text-2xl">{title}</h2>
@@ -63,7 +63,7 @@ export function LoginPage() {
   }
 
   return (
-    <AuthShell title="Entrar" subtitle="Accede con tu cuenta o prueba una cuenta de demostración.">
+    <AuthShell title="Entrar" subtitle={demo.length > 0 ? 'Accede con tu cuenta o prueba una cuenta de demostración.' : 'Accede con tu cuenta.'}>
       {demo.length > 0 && (
         <div className="mb-6">
           <p className="label">Probar sin registrarse</p>
@@ -76,7 +76,7 @@ export function LoginPage() {
                 disabled={busy !== null}
                 onClick={() => enter(account.username, account.password, account.username)}
               >
-                <D20 className="size-6 shrink-0 text-gold-400" />
+                <D20 className="size-6 shrink-0 text-brand-400" />
                 <span>
                   <span className="block">Entrar como {account.label}</span>
                   <span className="block text-xs font-normal text-slate-400">{account.description}</span>
@@ -95,7 +95,7 @@ export function LoginPage() {
           enter(form.username, form.password, 'form')
         }}
       >
-        <Field id="username" label="Usuario">
+        <Field id="username" label="Nombre de usuario">
           <input id="username" className="input" autoComplete="username" required value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} />
         </Field>
         <Field id="password" label="Contraseña">
@@ -107,7 +107,7 @@ export function LoginPage() {
         </button>
       </form>
       <p className="mt-6 text-center text-sm text-slate-400">
-        ¿No tienes cuenta? <Link to="/registro" className="text-gold-300 underline">Regístrate</Link>
+        ¿No tienes cuenta? <Link to="/registro" className="text-brand-300 underline">Regístrate</Link>
       </p>
     </AuthShell>
   )
@@ -116,7 +116,7 @@ export function LoginPage() {
 export function RegisterPage() {
   const { user, register } = useAuth()
   const navigate = useNavigate()
-  const [form, setForm] = useState({ username: '', email: '', password: '' })
+  const [form, setForm] = useState({ username: '', alias: '', password: '' })
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [message, setMessage] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -129,7 +129,7 @@ export function RegisterPage() {
     setErrors({})
     setMessage(null)
     try {
-      await register(form.username, form.email, form.password)
+      await register(form.username, form.alias, form.password)
       navigate('/', { replace: true })
     } catch (err) {
       const { message, fields } = parseError(err)
@@ -140,7 +140,7 @@ export function RegisterPage() {
     }
   }
 
-  const field = (name: 'username' | 'email' | 'password', label: string, type: string, auto: string, hint?: string) => (
+  const field = (name: 'username' | 'alias' | 'password', label: string, type: string, auto: string, hint?: string) => (
     <Field id={name} label={label} error={errors[name]} hint={hint}>
       <input
         id={name}
@@ -149,7 +149,7 @@ export function RegisterPage() {
         autoComplete={auto}
         required
         aria-invalid={Boolean(errors[name])}
-        aria-describedby={errors[name] ? `${name}-error` : undefined}
+        aria-describedby={errors[name] ? `${name}-error` : hint ? `${name}-hint` : undefined}
         value={form[name]}
         onChange={(e) => setForm({ ...form, [name]: e.target.value })}
       />
@@ -159,8 +159,8 @@ export function RegisterPage() {
   return (
     <AuthShell title="Crear cuenta" subtitle="Todas las cuentas empiezan como jugador.">
       <form className="space-y-4" onSubmit={submit} noValidate>
-        {field('username', 'Usuario', 'text', 'username')}
-        {field('email', 'Email', 'email', 'email')}
+        {field('username', 'Nombre de usuario', 'text', 'username', 'Debe ser único. Lo usarás para iniciar sesión.')}
+        {field('alias', 'Alias', 'text', 'nickname', 'Es el nombre que verán los demás. Puede repetirse.')}
         {field('password', 'Contraseña', 'password', 'new-password', 'Mínimo 8 caracteres, que no sea solo números ni una contraseña común.')}
         {message && !Object.keys(errors).some((k) => k in form) && <p role="alert" className="text-sm text-ember-500">{message}</p>}
         <button type="submit" className="btn-primary w-full" disabled={busy}>
@@ -168,7 +168,7 @@ export function RegisterPage() {
         </button>
       </form>
       <p className="mt-6 text-center text-sm text-slate-400">
-        ¿Ya tienes cuenta? <Link to="/entrar" className="text-gold-300 underline">Entra</Link>
+        ¿Ya tienes cuenta? <Link to="/entrar" className="text-brand-300 underline">Entra</Link>
       </p>
     </AuthShell>
   )

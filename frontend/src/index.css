@@ -5,20 +5,41 @@
 @theme {
   --font-display: "Cinzel", Georgia, serif;
   --font-sans: system-ui, "Segoe UI", Roboto, sans-serif;
-  --color-night-950: #070b16;
-  --color-night-900: #0c1222;
-  --color-night-800: #131b30;
-  --color-night-700: #1d2740;
-  --color-night-600: #2b3756;
+  --color-night-950: #09090b;
+  --color-night-900: #161618;
+  --color-night-800: #222225;
+  --color-night-700: #303034;
+  --color-night-600: #44444a;
   --color-gold-300: #f5d98b;
-  --color-gold-400: #eec55e;
   --color-gold-500: #d9a93a;
-  --color-ember-500: #e2553d;
+  --color-brand-300: #ff9a9e;
+  --color-brand-400: #ff656f;
+  --color-brand-500: #ec3546;
+  --color-brand-600: #ce2337;
+  --color-brand-700: #b31b30;
+  --color-role: var(--color-brand-400);
+  --color-player: #4dd7fa;
+  --color-master: #c397ff;
+  --color-ember-500: #ff806a;
   --color-moss-500: #4fb37a;
   --color-arcane-400: #8aa6ff;
 }
 
 @layer base {
+  [data-role="player"] { --color-role: var(--color-player); }
+  [data-role="master"] { --color-role: var(--color-master); }
+  [data-role="admin"] { --color-role: #ffc55c; }
+
+  [data-role] .eyebrow::before {
+    content: "";
+    display: inline-block;
+    width: 0.5rem;
+    height: 0.5rem;
+    margin-right: 0.75rem;
+    transform: rotate(45deg);
+    background: var(--color-role);
+    box-shadow: 0 0 10px color-mix(in srgb, var(--color-role) 30%, transparent);
+  }
   html {
     color-scheme: dark;
     background: var(--color-night-950);
@@ -26,16 +47,26 @@
   body {
     @apply min-h-dvh text-slate-200 antialiased;
     background:
-      radial-gradient(60rem 30rem at 85% -10%, rgb(217 169 58 / 0.12), transparent 60%),
-      radial-gradient(50rem 30rem at -10% 10%, rgb(138 166 255 / 0.1), transparent 60%),
+      radial-gradient(64rem 28rem at 12% 0, rgb(160 15 36 / 0.16), transparent 75%),
       var(--color-night-950);
   }
   h1, h2, h3 {
     @apply font-display tracking-wide text-slate-50;
   }
   :focus-visible {
-    @apply outline-2 outline-offset-2 outline-gold-400;
+    @apply outline-2 outline-offset-2 outline-brand-400;
   }
+}
+
+.campaign-header {
+  background: linear-gradient(110deg, #45131e, #211219 62%, #161618);
+  max-height: 40dvh;
+  overflow-y: auto;
+}
+
+/* Keep keyboard focus clear of the pinned campaign header. */
+html:has(.campaign-header) {
+  scroll-padding-top: 41dvh;
 }
 
 @utility card {
@@ -45,19 +76,19 @@
   @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50;
 }
 @utility btn-primary {
-  @apply btn bg-gold-400 text-night-950 hover:bg-gold-300;
+  @apply btn bg-brand-700 text-white hover:bg-brand-600;
 }
 @utility btn-ghost {
-  @apply btn border border-night-600 text-slate-200 hover:border-gold-500/60 hover:bg-night-800;
+  @apply btn border border-night-600 text-slate-200 hover:border-brand-500/60 hover:bg-night-800;
 }
 @utility input {
-  @apply min-h-11 w-full rounded-xl border border-night-600 bg-night-950/70 px-3 text-slate-100 placeholder:text-slate-500 focus:border-gold-400 focus:outline-none;
+  @apply min-h-11 w-full rounded-xl border border-night-600 bg-night-950/70 px-3 text-slate-100 placeholder:text-slate-400 focus:border-brand-400 focus:outline-none;
 }
 @utility label {
   @apply mb-1.5 block text-sm font-medium text-slate-300;
 }
 @utility eyebrow {
-  @apply text-xs font-semibold tracking-[0.2em] text-gold-400 uppercase;
+  @apply text-xs font-semibold tracking-[0.2em] text-brand-400 uppercase;
 }
 
 @media (prefers-reduced-motion: reduce) {

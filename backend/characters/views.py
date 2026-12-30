@@ -1,4 +1,5 @@
 from django.db.models import Q
+from drf_spectacular.utils import extend_schema
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied
@@ -6,7 +7,7 @@ from rest_framework.response import Response
 
 from . import services
 from .models import Character
-from .serializers import CharacterSerializer, SpendPointsSerializer
+from .serializers import CharacterSerializer, ChooseSpecializationSerializer, SpendPointsSerializer
 
 
 class CharacterViewSet(mixins.CreateModelMixin, mixins.RetrieveModelMixin, mixins.UpdateModelMixin,
@@ -24,8 +25,9 @@ class CharacterViewSet(mixins.CreateModelMixin, mixins.RetrieveModelMixin, mixin
         if getattr(self, "swagger_fake_view", False):
             return Character.objects.none()
         user = self.request.user
-        qs = Character.objects.filter(is_active=True).select_related("race", "job", "user").prefetch_related(
-            "race__modifiers", "job__modifiers", "allocations", "campaign_links__campaign"
+        qs = Character.objects.filter(is_active=True).select_related("race", "job", "user", "specialization").prefetch_related(
+            "race__modifiers", "job__modifiers", "allocations", "campaign_links__campaign",
+            "race__abilities__stat", "job__abilities__stat", "specialization__abilities__stat", "job__specializations__abilities__stat",
         )
         if self.action == "list":
             return qs.filter(user=user)
@@ -53,6 +55,16 @@ class CharacterViewSet(mixins.CreateModelMixin, mixins.RetrieveModelMixin, mixin
         instance.is_active = False
         instance.save(update_fields=["is_active", "updated_at"])
         instance.campaign_links.all().delete()
+
+    @extend_schema(responses=CharacterSerializer)
+    @action(detail=True, methods=["post"], serializer_class=ChooseSpecializationSerializer)
+    def specialize(self, request, pk=None):
+        character = self.get_object()
+        self._check_owner(character)
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        character = services.specialize(character, serializer.validated_data["specialization"])
+        return Response(CharacterSerializer(character, context=self.get_serializer_context()).data)
 
     @action(detail=True, methods=["post"], url_path="spend-points", serializer_class=SpendPointsSerializer)
     def spend_points(self, request, pk=None):

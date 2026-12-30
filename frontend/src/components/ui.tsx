@@ -14,7 +14,7 @@ export function D20({ className = 'size-8' }: { className?: string }) {
 export function Spinner({ label = 'Cargando…' }: { label?: string }) {
   return (
     <div role="status" className="flex items-center gap-3 py-10 text-slate-400">
-      <span className="size-5 animate-spin rounded-full border-2 border-gold-400 border-t-transparent" aria-hidden="true" />
+      <span className="size-5 animate-spin rounded-full border-2 border-brand-400 border-t-transparent" aria-hidden="true" />
       {label}
     </div>
   )
@@ -36,7 +36,7 @@ export function ErrorState({ message, onRetry }: { message: string; onRetry?: ()
 export function EmptyState({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
   return (
     <div className="card flex flex-col items-center gap-3 px-6 py-12 text-center">
-      <D20 className="size-12 text-gold-500/70" />
+      <D20 className="size-12 text-brand-500/70" />
       <h3 className="text-lg">{title}</h3>
       {children && <p className="max-w-md text-slate-400">{children}</p>}
       {action}
@@ -44,9 +44,10 @@ export function EmptyState({ title, children, action }: { title: string; childre
   )
 }
 
-export function Badge({ children, tone = 'neutral' }: { children: ReactNode; tone?: 'neutral' | 'gold' | 'arcane' | 'ember' | 'moss' }) {
+export function Badge({ children, tone = 'neutral' }: { children: ReactNode; tone?: 'neutral' | 'brand' | 'gold' | 'arcane' | 'ember' | 'moss' }) {
   const tones = {
     neutral: 'border-night-600 text-slate-300',
+    brand: 'border-brand-500/50 text-brand-300',
     gold: 'border-gold-500/50 text-gold-300',
     arcane: 'border-arcane-400/50 text-arcane-400',
     ember: 'border-ember-500/50 text-ember-500',
@@ -86,7 +87,7 @@ export function Field({ label, error, children, hint, id }: { label: string; err
         {label}
       </label>
       {children}
-      {hint && !error && <p className="mt-1 text-xs text-slate-500">{hint}</p>}
+      {hint && !error && <p id={`${id}-hint`} className="mt-1 text-xs text-slate-400">{hint}</p>}
       {error && (
         <p id={`${id}-error`} className="mt-1 text-sm text-ember-500">
           {error}
@@ -101,11 +102,11 @@ export function PageHeader({ eyebrow, title, children, back }: { eyebrow?: strin
     <header className="mb-8 flex flex-wrap items-end justify-between gap-4">
       <div>
         {back && (
-          <Link to={back.to} className="mb-3 inline-flex min-h-11 items-center text-sm text-slate-400 hover:text-gold-300">
+          <Link to={back.to} className="mb-3 inline-flex min-h-11 items-center text-sm text-slate-400 hover:text-brand-300">
             ← {back.label}
           </Link>
         )}
-        {eyebrow && <p className="eyebrow">{eyebrow}</p>}
+        {eyebrow && <p className="eyebrow break-words">{eyebrow}</p>}
         <h1 className="mt-1 text-3xl sm:text-4xl">{title}</h1>
       </div>
       {children && <div className="flex flex-wrap gap-2">{children}</div>}

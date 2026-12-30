@@ -15,9 +15,11 @@ class ParticipantSerializer(serializers.Serializer):
 
     id = serializers.IntegerField(source="character.id")
     name = serializers.CharField(source="character.name")
-    owner = serializers.CharField(source="character.user.username")
+    owner = serializers.CharField(source="character.user.alias")
+    owner_id = serializers.IntegerField(source="character.user_id", read_only=True)
     race_name = serializers.CharField(source="character.race.name")
     job_name = serializers.CharField(source="character.job.name")
+    specialization_name = serializers.CharField(source="character.specialization.name", default=None)
     level = serializers.IntegerField(source="character.level")
     experience = serializers.IntegerField(source="character.experience")
     xp_to_next_level = serializers.SerializerMethodField()
@@ -42,7 +44,7 @@ class EventSerializer(serializers.ModelSerializer):
 
 
 class CampaignSerializer(serializers.ModelSerializer):
-    master_name = serializers.CharField(source="master.username", read_only=True)
+    master_name = serializers.CharField(source="master.alias", read_only=True)
     participants_count = serializers.IntegerField(read_only=True)
     is_master = serializers.SerializerMethodField()
     can_manage = serializers.SerializerMethodField()
@@ -78,12 +80,13 @@ class CampaignSerializer(serializers.ModelSerializer):
 
 
 class CampaignDetailSerializer(CampaignSerializer):
+    master_id = serializers.IntegerField(read_only=True)
     participants = serializers.SerializerMethodField()
     events = serializers.SerializerMethodField()
     events_total = serializers.SerializerMethodField()
 
     class Meta(CampaignSerializer.Meta):
-        fields = CampaignSerializer.Meta.fields + ("participants", "events", "events_total")
+        fields = CampaignSerializer.Meta.fields + ("master_id", "participants", "events", "events_total")
 
     @extend_schema_field(ParticipantSerializer(many=True))
     def get_participants(self, obj):

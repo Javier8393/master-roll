@@ -1,7 +1,30 @@
 from django.db import transaction
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
-from .models import Job, JobStatModifier, Race, RaceStatModifier, Stat
+from .models import Ability, Job, JobStatModifier, Race, RaceStatModifier, Specialization, Stat
+
+
+class AbilitySerializer(serializers.ModelSerializer):
+    stat_name = serializers.CharField(source="stat.name", default=None)
+
+    class Meta:
+        model = Ability
+        fields = ("id", "name", "description", "kind", "level", "race", "job", "specialization", "stat", "stat_name", "bonus", "target", "duration", "uses")
+
+
+class WithAbilities(serializers.Serializer):
+    abilities = serializers.SerializerMethodField()
+
+    @extend_schema_field(AbilitySerializer(many=True))
+    def get_abilities(self, obj):
+        return AbilitySerializer([a for a in obj.abilities.all() if a.is_active], many=True).data
+
+
+class SpecializationSerializer(WithAbilities, serializers.ModelSerializer):
+    class Meta:
+        model = Specialization
+        fields = ("id", "name", "description", "abilities")
 
 
 class StatSerializer(serializers.ModelSerializer):
@@ -23,7 +46,7 @@ class ModifierSerializer(serializers.Serializer):
     value = serializers.IntegerField(min_value=-20, max_value=20)
 
 
-class _ContentWithModifiersSerializer(serializers.ModelSerializer):
+class _ContentWithModifiersSerializer(WithAbilities, serializers.ModelSerializer):
     """Races and jobs are edited together with their stat modifiers."""
 
     modifiers = ModifierSerializer(many=True, required=False)
@@ -71,13 +94,19 @@ class RaceSerializer(_ContentWithModifiersSerializer):
 
     class Meta:
         model = Race
-        fields = ("id", "name", "description", "racial_skill", "playable", "is_active", "modifiers")
+        fields = ("id", "name", "description", "racial_skill", "playable", "is_active", "modifiers", "abilities")
 
 
 class JobSerializer(_ContentWithModifiersSerializer):
+    specializations = serializers.SerializerMethodField()
+
+    @extend_schema_field(SpecializationSerializer(many=True))
+    def get_specializations(self, obj):
+        return SpecializationSerializer(obj.available_branches(), many=True).data
+
     modifier_model = JobStatModifier
     owner_field = "job"
 
     class Meta:
         model = Job
-        fields = ("id", "name", "description", "job_skill", "is_active", "modifiers")
+        fields = ("id", "name", "description", "job_skill", "is_active", "modifiers", "abilities", "specializations")

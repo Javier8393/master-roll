@@ -165,6 +165,10 @@ SPECTACULAR_SETTINGS = {
     'VERSION': '1.0.0',
     'SERVE_INCLUDE_SCHEMA': False,
     'COMPONENT_SPLIT_REQUEST': True,
+    'ENUM_NAME_OVERRIDES': {
+        'AbilityKindEnum': 'game.models.Ability.Kind',
+        'CampaignEventKindEnum': 'campaigns.models.CampaignEvent.Kind',
+    },
 }
 
 # Demo mode: shows the one-click demo accounts on the login page.

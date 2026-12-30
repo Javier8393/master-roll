@@ -17,29 +17,39 @@ def test_permission_properties_follow_the_design():
 
 
 def test_register_login_me_and_logout(anon):
-    res = anon.post("/api/v1/auth/register/", {"username": "nueva", "email": "Nueva@Ejemplo.com", "password": "una-clave-larga-42"}, format="json")
+    res = anon.post("/api/v1/auth/register/", {"username": "nueva", "alias": "  Luna Azul  ", "password": "una-clave-larga-42"}, format="json")
     assert res.status_code == 201, res.data
-    assert res.data["user"]["email"] == "nueva@ejemplo.com"
+    assert res.data["user"]["alias"] == "Luna Azul"
+    assert "email" not in res.data["user"]
+    assert anon.post("/api/v1/auth/login/", {"username": "Luna Azul", "password": "una-clave-larga-42"}, format="json").status_code == 401
     login = anon.post("/api/v1/auth/login/", {"username": "nueva", "password": "una-clave-larga-42"}, format="json")
     assert login.status_code == 200
     anon.credentials(HTTP_AUTHORIZATION=f"Bearer {login.data['access']}")
     me = anon.get("/api/v1/auth/me/").data
     assert me["username"] == "nueva" and me["has_master_access"] is False
+    assert me["alias"] == "Luna Azul" and "email" not in me
     assert anon.post("/api/v1/auth/logout/", {"refresh": login.data["refresh"]}, format="json").status_code == 205
     # The refresh token is blacklisted after logout.
     assert anon.post("/api/v1/auth/refresh/", {"refresh": login.data["refresh"]}, format="json").status_code == 401
 
 
-def test_register_rejects_weak_password_and_duplicate_email(demo, anon):
-    weak = anon.post("/api/v1/auth/register/", {"username": "x1", "email": "x1@e.com", "password": "12345678"}, format="json")
+def test_register_rejects_weak_password(anon):
+    weak = anon.post("/api/v1/auth/register/", {"username": "x1", "alias": "Luna", "password": "12345678"}, format="json")
     assert weak.status_code == 400
-    dup = anon.post("/api/v1/auth/register/", {"username": "x2", "email": "JUGADORA@demo.local", "password": "otra-clave-larga-42"}, format="json")
-    assert dup.status_code == 400 and "email" in dup.data["fields"]
+
+
+@pytest.mark.parametrize("extra", [{}, {"alias": "   "}, {"alias": "a" * 151}])
+def test_registration_requires_an_alias(anon, extra):
+    data = {"username": "x2", "password": "otra-clave-larga-42", **extra}
+    res = anon.post("/api/v1/auth/register/", data, format="json")
+    assert res.status_code == 400 and "alias" in res.data["fields"]
 
 
 def test_admin_grants_master_and_cannot_demote_self(demo, client_for):
     admin = client_for("admin")
     bruno = User.objects.get(username="bruno")
+    profile = admin.get(f"/api/v1/admin/users/{bruno.id}/").data
+    assert profile["alias"] == bruno.alias and "email" not in profile
     assert admin.patch(f"/api/v1/admin/users/{bruno.id}/", {"is_master": True}, format="json").status_code == 200
     bruno.refresh_from_db()
     assert bruno.has_master_access
@@ -112,14 +122,36 @@ def test_logout_with_expired_access_token_revokes_refresh(demo, anon):
 
 def test_usernames_are_unique_ignoring_case(demo, anon):
     """MR-18: «Jugadora» cannot impersonate «jugadora»."""
-    res = anon.post("/api/v1/auth/register/", {"username": "Jugadora", "email": "otra@e.com", "password": "otra-clave-larga-42"}, format="json")
+    res = anon.post("/api/v1/auth/register/", {"username": "Jugadora", "alias": "Otra", "password": "otra-clave-larga-42"}, format="json")
     assert res.status_code == 400
     assert res.data["fields"]["username"] == ["Ya existe una cuenta con ese nombre de usuario."]
 
 
-def test_duplicate_email_message_is_in_spanish(demo, anon):
-    res = anon.post("/api/v1/auth/register/", {"username": "x3", "email": "jugadora@demo.local", "password": "otra-clave-larga-42"}, format="json")
-    assert res.data["fields"]["email"] == ["Ya existe una cuenta con este email."]
+def test_alias_can_repeat_and_registration_does_not_store_email(anon):
+    for name in ("uno", "dos"):
+        data = {"username": name, "alias": "Luna Azul", "password": "otra-clave-larga-42", "email": "ignored@demo.local"}
+        res = anon.post("/api/v1/auth/register/", data, format="json")
+        assert res.status_code == 201, res.data
+    assert User.objects.filter(alias="Luna Azul", email="").count() == 2
+
+
+def test_shared_alias_does_not_give_ownership(demo, client_for):
+    from campaigns.models import Campaign
+    from characters.models import Character
+
+    User.objects.filter(username__in=["master", "jugadora"]).update(alias="Luna Azul")
+    master = client_for("master")
+    mage = Character.objects.get(name="Elandra Vientoalto")
+    url = f"/api/v1/characters/{mage.pk}/"
+    sheet = master.get(url).data
+    assert sheet["owner"] == "Luna Azul" and sheet["owner_id"] == mage.user_id
+    assert master.patch(url, {"name": "Otro nombre"}, format="json").status_code == 403
+    campaign = Campaign.objects.get(name="La cripta de Valdren")
+    detail = master.get(f"/api/v1/campaigns/{campaign.pk}/").data
+    assert detail["master_name"] == "Luna Azul" and detail["master_id"] == campaign.master_id
+    participant = next(p for p in detail["participants"] if p["id"] == mage.pk)
+    assert participant["owner"] == "Luna Azul" and participant["owner_id"] == mage.user_id
+    assert participant["owner_id"] != detail["master_id"]
 
 
 def _django_admin_status(username):
@@ -152,8 +184,21 @@ def test_revoking_admin_removes_django_admin_access(demo, client_for):
 
 
 def test_createsuperuser_is_a_game_admin(db):
-    user = User.objects.create_superuser("root", "root@example.com", "una-clave-larga-42")
+    user = User.objects.create_superuser("root", alias="Dirección", password="una-clave-larga-42")
     assert user.is_admin and user.is_staff and user.is_superuser
+
+
+def test_django_admin_creates_users_without_email(client):
+    client.force_login(User.objects.create_superuser("root", alias="Dirección", password="una-clave-larga-42"))
+    url = "/admin/users/user/add/"
+    fields = client.get(url).context["adminform"].form.fields
+    assert "alias" in fields and "email" not in fields
+    data = {"username": "nuevo", "alias": "Dirección", "password1": "otra-clave-larga-42", "password2": "otra-clave-larga-42"}
+    assert client.post(url, data).status_code == 302
+    user = User.objects.get(username="nuevo")
+    assert user.alias == "Dirección" and user.check_password(data["password1"])
+    fields = client.get(f"/admin/users/user/{user.pk}/change/").context["adminform"].form.fields
+    assert "alias" in fields and "email" not in fields
 
 
 def test_unhandled_errors_return_json(rf):

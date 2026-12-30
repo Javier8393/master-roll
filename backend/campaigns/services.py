@@ -5,13 +5,16 @@ from rest_framework.exceptions import ValidationError
 
 from characters import rules
 from characters.models import Character
+from characters.services import update_health
 from game.models import Stat
 
 from .models import Campaign, CampaignCharacter, CampaignEvent
 
 
 def _locked(character_id):
-    return Character.objects.select_for_update().prefetch_related("race__modifiers", "job__modifiers", "allocations").get(pk=character_id)
+    return Character.objects.select_for_update().prefetch_related(
+        "race__modifiers", "job__modifiers", "allocations", "race__abilities", "job__abilities", "specialization__abilities"
+    ).get(pk=character_id)
 
 
 @transaction.atomic
@@ -68,8 +71,15 @@ def change_hp(campaign, character, kind, amount):
 @transaction.atomic
 def grant_experience(campaign, character, amount):
     character = _locked(character.pk)
+    amount = min(amount, rules.remaining_xp(character.level, character.experience))
+    if not amount:
+        raise ValidationError("El personaje ya ha alcanzado el nivel máximo.")
+    stats = list(Stat.objects.all())
+    old_max = rules.max_hp(rules.stat_lines(character, stats))
     character.level, character.experience, gained = rules.apply_experience(character.level, character.experience, amount)
-    character.save(update_fields=["level", "experience", "updated_at"])
+    if gained:
+        update_health(character, old_max, stats)
+    character.save(update_fields=["level", "experience", "current_hp", "updated_at"])
     CampaignEvent.objects.create(
         campaign=campaign, character=character, kind=CampaignEvent.Kind.EXPERIENCE,
         message=f"{character.name} gana {amount} XP",

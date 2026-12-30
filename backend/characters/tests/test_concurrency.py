@@ -6,9 +6,24 @@ from rest_framework.test import APIClient
 
 from characters.models import Character
 from characters.serializers import CharacterSerializer
-from game.models import Stat
+from game.models import Specialization, Stat
 
 pytestmark = pytest.mark.django_db(transaction=True)
+
+
+def test_concurrent_choices_only_unlock_one_path(demo_tx, concurrently):
+    mage = Character.objects.get(name="Elandra Vientoalto")
+    mage.level = 5
+    mage.save()
+    user = mage.user
+    options = list(Specialization.objects.filter(job=mage.job).values_list("pk", flat=True))
+
+    def choose(i):
+        client = APIClient()
+        client.force_authenticate(user)
+        return client.post(f"/api/v1/characters/{mage.id}/specialize/", {"specialization": options[i]}).status_code
+
+    assert sorted(concurrently(choose, 2)) == [200, 400]
 
 
 def test_concurrent_spend_points_cannot_overspend(demo_tx, concurrently):

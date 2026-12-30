@@ -2,7 +2,7 @@ from django.conf import settings
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
-from game.models import Job, Race, Stat, TimeStampedModel
+from game.models import Job, Race, Specialization, Stat, TimeStampedModel
 
 
 class Character(TimeStampedModel):
@@ -20,12 +20,15 @@ class Character(TimeStampedModel):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="characters")
     race = models.ForeignKey(Race, on_delete=models.PROTECT, related_name="characters")
     job = models.ForeignKey(Job, on_delete=models.PROTECT, related_name="characters")
+    specialization = models.ForeignKey(Specialization, on_delete=models.PROTECT, null=True, blank=True, related_name="characters")
     is_active = models.BooleanField(default=True)
 
     class Meta:
         ordering = ["-updated_at"]
         constraints = [
             models.CheckConstraint(condition=models.Q(level__gte=1), name="character_level_gte_1"),
+            models.CheckConstraint(condition=models.Q(level__lte=10), name="character_level_lte_10"),
+            models.CheckConstraint(condition=models.Q(specialization__isnull=True) | models.Q(level__gte=5), name="character_branch_level"),
             models.CheckConstraint(condition=models.Q(age__gte=1, age__lte=1000), name="character_age_range"),
         ]
 

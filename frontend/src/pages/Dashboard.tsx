@@ -18,7 +18,7 @@ export default function Dashboard() {
     <>
       <section className="mb-10">
         <p className="eyebrow">Bienvenido de nuevo</p>
-        <h1 className="mt-1 text-3xl sm:text-4xl">Hola, {user?.username}</h1>
+        <h1 className="mt-1 break-words text-3xl sm:text-4xl">Hola, {user?.alias}</h1>
         <dl className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
           {[
             ['Personajes', characters.data?.length ?? '–'],
@@ -28,7 +28,7 @@ export default function Dashboard() {
           ].map(([label, value]) => (
             <div key={label} className="card p-4">
               <dt className="text-xs text-slate-400">{label}</dt>
-              <dd className="mt-1 font-display text-3xl text-gold-300">{value}</dd>
+              <dd className="mt-1 font-display text-3xl text-slate-50">{value}</dd>
             </div>
           ))}
         </dl>
@@ -62,8 +62,8 @@ export default function Dashboard() {
         <ul className="grid gap-3 sm:grid-cols-2">
           {campaigns.data?.map((c) => (
             <li key={c.id}>
-              <Link to={`/campanas/${c.id}`} className="card flex items-center justify-between gap-3 p-4 hover:border-gold-500/50">
-                <span>
+              <Link to={`/campanas/${c.id}`} className="card flex items-center justify-between gap-3 p-4 hover:border-brand-500/50">
+                <span className="min-w-0 break-words">
                   <span className="block font-semibold text-slate-100">{c.name}</span>
                   <span className="text-sm text-slate-400">
                     {c.is_master ? 'Eres el máster' : `Máster: ${c.master_name}`} · {c.participants_count} personajes

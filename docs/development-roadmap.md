@@ -1,5 +1,7 @@
 # Master Roll — Development Roadmap
 
+> **Continuación del proyecto** · Para el trabajo pendiente de las fases 12 a 15, sigue la [hoja de ruta de combate y progresión](roadmap-combate.md). El nuevo orden adelanta los enemigos y el combate al inventario. Se conserva aquí la planificación original.
+
 This document defines the development phases of the Master Roll project.
 
 The roadmap follows functional dependencies. Each phase should be completed before moving to the next one.

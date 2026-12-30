@@ -27,7 +27,7 @@ export default function Campaigns() {
       {creating && <NewCampaign />}
       <div className="mb-6 flex flex-wrap gap-2" role="group" aria-label="Filtrar por dificultad">
         {(['all', 'easy', 'normal', 'hard', 'deadly'] as const).map((d) => (
-          <button key={d} type="button" aria-pressed={filter === d} className={`btn-ghost ${filter === d ? 'border-gold-400 text-gold-300' : ''}`} onClick={() => setFilter(d)}>
+          <button key={d} type="button" aria-pressed={filter === d} className={`btn-ghost ${filter === d ? 'border-brand-400 text-brand-300' : ''}`} onClick={() => setFilter(d)}>
             {d === 'all' ? 'Todas' : DIFFICULTY[d].label}
           </button>
         ))}
@@ -38,14 +38,14 @@ export default function Campaigns() {
       <ul className="grid gap-4 md:grid-cols-2">
         {visible.map((c) => (
           <li key={c.id}>
-            <Link to={`/campanas/${c.id}`} className="card flex h-full flex-col p-5 transition hover:-translate-y-0.5 hover:border-gold-500/50">
+            <Link to={`/campanas/${c.id}`} className="card flex h-full flex-col p-5 transition hover:-translate-y-0.5 hover:border-brand-500/50">
               <div className="flex items-start justify-between gap-3">
                 <h2 className="text-xl">{c.name}</h2>
                 <Badge tone={DIFFICULTY[c.difficulty].tone}>{DIFFICULTY[c.difficulty].label}</Badge>
               </div>
               <p className="mt-2 line-clamp-3 flex-1 text-sm text-slate-400">{c.description || 'Sin descripción.'}</p>
-              <p className="mt-4 text-sm text-slate-300">
-                {c.is_master ? <span className="text-gold-300">Eres el máster</span> : <>Máster: {c.master_name}</>} · {c.participants_count}/{c.max_characters} personajes
+              <p className="mt-4 break-words text-sm text-slate-300">
+                {c.is_master ? <span className="text-brand-300">Eres el máster</span> : <>Máster: {c.master_name}</>} · {c.participants_count}/{c.max_characters} personajes
               </p>
             </Link>
           </li>

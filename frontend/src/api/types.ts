@@ -1,7 +1,7 @@
 export interface User {
   id: number
   username: string
-  email: string
+  alias: string
   is_master: boolean
   is_admin: boolean
   has_master_access: boolean
@@ -25,6 +25,7 @@ export interface Modifier {
 }
 
 export interface Race {
+  abilities: Ability[]
   id: number
   name: string
   description: string
@@ -35,12 +36,49 @@ export interface Race {
 }
 
 export interface Job {
+  abilities: Ability[]
+  specializations: Specialization[]
   id: number
   name: string
   description: string
   job_skill: string
   is_active: boolean
   modifiers: Modifier[]
+}
+
+export interface Ability {
+  unlocked?: boolean
+  id: number
+  name: string
+  description: string
+  kind: 'passive' | 'active' | 'ultimate'
+  level: number
+  race: number | null
+  job: number | null
+  specialization: number | null
+  stat: number | null
+  stat_name: string | null
+  bonus: number
+  target: string
+  duration: string
+  uses: number | null
+}
+
+export interface Specialization {
+  id: number
+  name: string
+  description: string
+  abilities: Ability[]
+}
+
+export interface Derived {
+  melee: number
+  ranged: number
+  magic: number
+  initiative: number
+  dodge: number
+  defense: number
+  reduction: number
 }
 
 export interface StatLine {
@@ -50,12 +88,18 @@ export interface StatLine {
   race: number
   job: number
   allocated: number
+  passive: number
   total: number
 }
 
 export type Gender = 'male' | 'female'
 
 export interface Character {
+  derived: Derived
+  abilities: Ability[]
+  specializations: Specialization[]
+  specialization: number | null
+  specialization_name: string | null
   id: number
   name: string
   gender: Gender
@@ -70,6 +114,7 @@ export interface Character {
   job: number
   job_name: string
   owner: string
+  owner_id: number
   stats: StatLine[]
   stat_points_available: number
   campaigns: { id: number; name: string }[]
@@ -96,9 +141,11 @@ export interface Campaign {
 }
 
 export interface Participant {
+  specialization_name: string | null
   id: number
   name: string
   owner: string
+  owner_id: number
   race_name: string
   job_name: string
   level: number
@@ -117,6 +164,7 @@ export interface CampaignEvent {
 }
 
 export interface CampaignDetail extends Campaign {
+  master_id: number
   participants: Participant[]
   /** Latest entries of the log; older ones come from the events endpoint. */
   events: CampaignEvent[]
@@ -141,7 +189,7 @@ export interface DemoAccount {
 export interface AdminUser {
   id: number
   username: string
-  email: string
+  alias: string
   is_master: boolean
   is_admin: boolean
   is_active: boolean

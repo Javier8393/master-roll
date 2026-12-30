@@ -3,6 +3,7 @@ from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from game.models import Job, Race, Stat
+from game.serializers import AbilitySerializer, SpecializationSerializer
 
 from . import rules
 from .models import Character, CharacterStatAllocation
@@ -32,7 +33,32 @@ class StatLineSerializer(serializers.Serializer):
     race = serializers.IntegerField()
     job = serializers.IntegerField()
     allocated = serializers.IntegerField()
+    passive = serializers.IntegerField()
     total = serializers.IntegerField()
+
+
+class DerivedSerializer(serializers.Serializer):
+    melee = serializers.IntegerField()
+    ranged = serializers.IntegerField()
+    magic = serializers.IntegerField()
+    initiative = serializers.IntegerField()
+    dodge = serializers.IntegerField()
+    defense = serializers.FloatField()
+    reduction = serializers.FloatField()
+
+
+class ChooseSpecializationSerializer(serializers.Serializer):
+    specialization = serializers.IntegerField(min_value=1)
+
+
+class CharacterAbilitySerializer(AbilitySerializer):
+    unlocked = serializers.SerializerMethodField()
+
+    class Meta(AbilitySerializer.Meta):
+        fields = (*AbilitySerializer.Meta.fields, "unlocked")
+
+    def get_unlocked(self, obj) -> bool:
+        return obj.level <= self.context["level"]
 
 
 class CampaignRefSerializer(serializers.Serializer):
@@ -41,6 +67,10 @@ class CampaignRefSerializer(serializers.Serializer):
 
 
 class CharacterSerializer(serializers.ModelSerializer):
+    derived = serializers.SerializerMethodField()
+    abilities = serializers.SerializerMethodField()
+    specializations = serializers.SerializerMethodField()
+    specialization_name = serializers.CharField(source="specialization.name", read_only=True, default=None)
     race = serializers.PrimaryKeyRelatedField(
         queryset=Race.objects.filter(is_active=True, playable=True),
         error_messages={"does_not_exist": "Esta raza no está disponible para personajes."},
@@ -51,7 +81,8 @@ class CharacterSerializer(serializers.ModelSerializer):
     )
     race_name = serializers.CharField(source="race.name", read_only=True)
     job_name = serializers.CharField(source="job.name", read_only=True)
-    owner = serializers.CharField(source="user.username", read_only=True)
+    owner = serializers.CharField(source="user.alias", read_only=True)
+    owner_id = serializers.IntegerField(source="user_id", read_only=True)
     allocations = AllocationInputSerializer(many=True, write_only=True, required=False)
     stats = serializers.SerializerMethodField()
     current_hp = serializers.SerializerMethodField()
@@ -64,10 +95,25 @@ class CharacterSerializer(serializers.ModelSerializer):
         model = Character
         fields = (
             "id", "name", "gender", "age", "level", "experience", "xp_to_next_level", "current_hp", "max_hp",
-            "race", "race_name", "job", "job_name", "owner", "stats", "stat_points_available", "allocations",
+            "race", "race_name", "job", "job_name", "owner", "owner_id", "stats", "stat_points_available", "allocations",
             "campaigns", "created_at", "updated_at",
+            "derived", "abilities", "specializations", "specialization", "specialization_name",
         )
-        read_only_fields = ("level", "experience", "created_at", "updated_at")
+        read_only_fields = ("level", "experience", "created_at", "updated_at", "specialization")
+
+    @extend_schema_field(DerivedSerializer)
+    def get_derived(self, obj):
+        return rules.derived_stats(self._lines(obj))
+
+    @extend_schema_field(CharacterAbilitySerializer(many=True))
+    def get_abilities(self, obj):
+        return CharacterAbilitySerializer(rules.abilities(obj), many=True, context={"level": obj.level}).data
+
+    @extend_schema_field(SpecializationSerializer(many=True))
+    def get_specializations(self, obj):
+        if obj.specialization_id:
+            return []
+        return SpecializationSerializer(obj.job.available_branches(), many=True).data
 
     # The calculated values are cached per object to avoid repeating queries.
     def _lines(self, obj):
@@ -82,7 +128,7 @@ class CharacterSerializer(serializers.ModelSerializer):
     def get_stats(self, obj):
         return [
             {"stat": line.stat_id, "code": line.code, "name": line.name, "race": line.race, "job": line.job,
-             "allocated": line.allocated, "total": line.total}
+             "allocated": line.allocated, "passive": line.passive, "total": line.total}
             for line in self._lines(obj)
         ]
 
@@ -117,11 +163,22 @@ class CharacterSerializer(serializers.ModelSerializer):
         return value
 
     def validate(self, attrs):
+        if "specialization" in self.initial_data:
+            raise serializers.ValidationError({"specialization": "Usa la elección de especialización de la ficha."})
         if self.instance and ("race" in attrs or "job" in attrs or "allocations" in attrs):
             changed = [f for f in ("race", "job") if f in attrs and attrs[f] != getattr(self.instance, f)]
             if changed or "allocations" in attrs:
                 raise serializers.ValidationError("La raza, el oficio y los puntos no se pueden cambiar después de crear el personaje.")
         return attrs
+
+    def update(self, instance, validated_data):
+        # A simultaneous identity edit must never undo a level or specialization.
+        fields = {"name", "gender", "age"}.intersection(validated_data)
+        for field in fields:
+            setattr(instance, field, validated_data[field])
+        instance.save(update_fields=fields | {"updated_at"})
+        instance.refresh_from_db()
+        return instance
 
     @transaction.atomic
     def create(self, validated_data):

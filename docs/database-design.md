@@ -125,8 +125,9 @@ A User owns Characters.
 ## Fields
 
 * id
-* username
-* email
+* username (unique, ignoring case, used for sign-in)
+* alias (required display name, duplicates allowed)
+* email (internal only, retained for legacy accounts and demo identification)
 * password
 * is_master
 * is_admin

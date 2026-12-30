@@ -41,7 +41,7 @@ class StatViewSet(GameContentViewSet):
 
 
 class RaceViewSet(GameContentViewSet):
-    queryset = Race.objects.prefetch_related("modifiers__stat")
+    queryset = Race.objects.prefetch_related("modifiers__stat", "abilities__stat")
     serializer_class = RaceSerializer
 
     def get_queryset(self):
@@ -52,5 +52,5 @@ class RaceViewSet(GameContentViewSet):
 
 
 class JobViewSet(GameContentViewSet):
-    queryset = Job.objects.prefetch_related("modifiers__stat")
+    queryset = Job.objects.prefetch_related("modifiers__stat", "abilities__stat", "specializations__abilities__stat")
     serializer_class = JobSerializer

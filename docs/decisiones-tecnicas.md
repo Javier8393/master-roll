@@ -52,7 +52,7 @@ Decisiones tomadas al implementar la hoja de ruta. Las marcadas con **[REVISAR]*
 ## Pendiente
 
 - Fase 12 (inventario y objetos), 14 (enemigos) y el resto de la 15.
-- Cambio de contraseña y recuperación por email.
+- Cambio de contraseña y recuperación de acceso sin depender del correo electrónico.
 - Paginación en los listados principales (hoy los volúmenes son pequeños; el diario de campaña ya está paginado).
 - Pantallas propias en React para editar estadísticas, razas y oficios (hoy, Django admin).
 - Confirmar los puntos **[REVISAR]**.

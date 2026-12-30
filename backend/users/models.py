@@ -28,7 +28,11 @@ class User(AbstractUser):
     ``has_perm`` below, without being superusers.
     """
 
-    email = models.EmailField(unique=True)
+    REQUIRED_FIELDS = ["alias"]
+
+    alias = models.CharField(max_length=150)
+    # Keep existing addresses and the internal marker used by seed_demo.
+    email = models.EmailField(blank=True, editable=False)
     is_master = models.BooleanField(default=False)
     is_admin = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -44,6 +48,8 @@ class User(AbstractUser):
         ]
 
     def save(self, *args, **kwargs):
+        if self._state.adding and not self.alias:
+            self.alias = self.username
         self.is_staff = self.is_admin
         if not self.is_admin:
             self.is_superuser = False

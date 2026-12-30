@@ -36,7 +36,7 @@ export default function Admin() {
 
   const checkbox = (u: AdminUser, field: Flag, label: string) => (
     <label className="inline-flex min-h-11 cursor-pointer items-center gap-2">
-      <input type="checkbox" className="size-5 accent-gold-400" checked={u[field]} onChange={() => toggle(u, field)} />
+      <input type="checkbox" className="size-5 accent-brand-400" checked={u[field]} onChange={() => toggle(u, field)} />
       <span className="sr-only">{label} de {u.username}</span>
       <span aria-hidden="true" className="text-sm text-slate-300 sm:hidden">{label}</span>
     </label>
@@ -45,6 +45,8 @@ export default function Admin() {
   return (
     <>
       <PageHeader eyebrow="Solo administradores" title="Administración">
+        <a className="btn-primary" href={`${API_ORIGIN}/admin/game/specialization/`}>Especializaciones</a>
+        <a className="btn-ghost" href={`${API_ORIGIN}/admin/game/ability/`}>Habilidades</a>
         {/* Admins get Django admin access for game content (User.is_staff follows is_admin). */}
         <a className="btn-ghost" href={`${API_ORIGIN}/admin/`}>Editar razas, oficios y estadísticas (Django admin)</a>
       </PageHeader>
@@ -59,8 +61,8 @@ export default function Admin() {
           <ul className="grid gap-3 sm:hidden" aria-label="Usuarios y permisos">
             {users.data.map((u) => (
               <li key={u.id} className="card p-4">
-                <p className="font-medium">{u.username}</p>
-                <p className="break-all text-sm text-slate-400">{u.email}</p>
+                <p className="break-all font-medium">{u.username}</p>
+                <p className="break-words text-sm text-slate-400">Alias · {u.alias}</p>
                 <div className="mt-2 flex flex-wrap gap-x-5">
                   {FLAGS.map(({ field, label }) => <span key={field}>{checkbox(u, field, label)}</span>)}
                 </div>
@@ -73,7 +75,7 @@ export default function Admin() {
               <thead className="text-left text-xs text-slate-400">
                 <tr>
                   <th scope="col" className="p-3">Usuario</th>
-                  <th scope="col" className="p-3">Email</th>
+                  <th scope="col" className="p-3">Alias</th>
                   {FLAGS.map(({ field, label }) => <th key={field} scope="col" className="p-3">{label}</th>)}
                 </tr>
               </thead>
@@ -81,7 +83,7 @@ export default function Admin() {
                 {users.data.map((u) => (
                   <tr key={u.id} className="border-t border-night-700">
                     <th scope="row" className="p-3 text-left font-medium">{u.username}</th>
-                    <td className="p-3 text-slate-400">{u.email}</td>
+                    <td className="max-w-60 break-words p-3 text-slate-400">{u.alias}</td>
                     {FLAGS.map(({ field, label }) => <td key={field} className="p-3">{checkbox(u, field, label)}</td>)}
                   </tr>
                 ))}

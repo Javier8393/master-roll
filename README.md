@@ -6,13 +6,15 @@ Aplicación web para gestionar personajes y campañas de rol de mesa. Los jugado
 
 ## Qué se puede hacer
 
+Para registrarte necesitas un **nombre de usuario** único, un **alias** y una **contraseña**. Entra con tu nombre de usuario y contraseña. El alias es el nombre visible en personajes y campañas, y varias personas pueden usar el mismo. Las cuentas existentes reciben su nombre de usuario como alias inicial.
+
 | Rol | Funcionalidades |
 |---|---|
 | **Jugador** (todas las cuentas) | Registro e inicio de sesión · crear personajes en 4 pasos con vista previa de estadísticas y vida · ficha con barras de vida y experiencia · editar nombre, edad y género · gastar los puntos ganados al subir de nivel · unirse a campañas y abandonarlas · compendio de reglas |
 | **Máster** | Crear, editar y cerrar sus campañas · panel del máster: daño, curación y experiencia (con subida de nivel automática), retirar participantes · diario de campaña completo |
 | **Administrador** | Todo lo del máster en cualquier campaña · conceder o retirar permisos de máster y administrador, desactivar cuentas (las cuentas se crean con el registro; no se borran) · editar estadísticas, razas y oficios (API y Django admin: el permiso de administrador da acceso a Django admin y retirarlo lo quita) |
 
-Reglas implementadas (de [docs/database-design.md](docs/database-design.md)): estadística final = raza + oficio + puntos; vida máxima = Resistencia × 10; 10 puntos iniciales y 5 por nivel; subir del nivel N cuesta N × 100 XP. Los valores derivados se calculan en el backend y no se guardan.
+La ficha suma raza, oficio, puntos y pasivas. Cada personaje empieza con 10 puntos y recibe 5 por nivel hasta el 10. Desde el nivel 5 su dueño puede elegir una [especialización permanente](docs/reglas-combate.md#especializaciones-de-jugador). El servidor calcula vida, iniciativa, daño base, defensa, reducción y esquiva. Las tiradas y el uso de habilidades activas se resuelven en mesa.
 
 ## Stack
 
@@ -51,6 +53,12 @@ cd ../frontend
 pnpm install
 pnpm dev                    # http://localhost:5173, redirige /api al backend
 ```
+
+### Catálogo de juego sin usuarios de demostración
+
+Tras migrar, ejecutar `docker compose exec backend python manage.py seed_catalog` o, desde `backend`, `python manage.py seed_catalog`. Carga los atributos, razas, oficios y las ramas iniciales sin crear usuarios ni campañas. Respeta las habilidades y ramas ya configuradas. En una instalación anterior, revisar primero si hay personajes de nivel superior a 10. El nuevo límite de la base de datos impide migrar esas fichas sin resolverlas previamente.
+
+En **Administración** se accede a especializaciones y habilidades de Django. El catálogo inicial tiene 12 especializaciones y 68 habilidades. Para ver todas las opciones como jugador, abrir **Compendio**.
 
 ### Datos de demostración (`seed_demo`)
 
@@ -101,6 +109,7 @@ Los errores tienen siempre la forma `{"detail": "mensaje"}` y, en los de validac
 | GET · POST · PATCH · DELETE | `stats/`, `races/`, `jobs/` | Leer: usuario · escribir: admin | Contenido del juego; borrar algo en uso devuelve 409 |
 | GET · POST · PATCH · DELETE | `characters/` | Dueño | Personajes propios (borrar = desactivar) |
 | POST | `characters/{id}/spend-points/` | Dueño | Gastar puntos de nivel |
+| POST | `characters/{id}/specialize/` | Dueño | Elegir una rama del oficio a partir de nivel 5 con `{"specialization": id}`. La ficha devuelve la elección, el desglose de pasivas y los desbloqueos. |
 | GET · POST · PATCH · DELETE | `campaigns/` | Leer: usuario · crear: máster · editar y cerrar: su máster o admin | Campañas (`?mine=1` para las propias; borrar = cerrar) |
 | GET | `campaigns/{id}/events/?page=N` | Usuario | Diario completo, paginado de 30 en 30 |
 | POST | `campaigns/{id}/join/`, `leave/` | Dueño del personaje | Entrar o salir con un personaje |
@@ -129,6 +138,8 @@ master-roll/
 ```
 
 ## Estado respecto a la hoja de ruta
+
+**Hito 1 completado** · [Hoja de ruta de combate y progresión](docs/roadmap-combate.md) · [Reglas iniciales y ejemplos de cálculo](docs/reglas-combate.md). El próximo paso es el bestiario y la generación de variantes.
 
 Hechas las fases 0-13 salvo la 12 (inventario), con estas diferencias respecto al texto de la hoja de ruta: la gestión de usuarios de la fase 4 no incluye crear ni borrar cuentas desde la administración (se crean con el registro y se desactivan), y el contenido del juego (estadísticas, razas y oficios) se edita con la API o con Django admin, sin pantallas propias en React. Pendientes: inventario y objetos (12, y por tanto dar o quitar objetos de la 13), enemigos (14) y funciones avanzadas (15). Detalle y decisiones en [docs/decisiones-tecnicas.md](docs/decisiones-tecnicas.md).
 

@@ -21,6 +21,8 @@ export interface CharacterInput {
 }
 
 export const characters = {
+  specialize: (id: number, specialization: number) =>
+    api.post<Character>(`/characters/${id}/specialize/`, { specialization }).then((r) => r.data),
   create: (data: CharacterInput & { race: number; job: number; allocated: Allocations }) =>
     api
       .post<Character>('/characters/', {

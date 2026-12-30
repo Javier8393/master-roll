@@ -11,7 +11,7 @@ interface AuthState {
   /** True after the user pressed "Salir" in this tab. */
   loggedOut: boolean
   login: (username: string, password: string) => Promise<void>
-  register: (username: string, email: string, password: string) => Promise<void>
+  register: (username: string, alias: string, password: string) => Promise<void>
   logout: () => Promise<void>
 }
 
@@ -78,8 +78,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         tokens.set(data.access, data.refresh)
         await loadMe()
       },
-      async register(username, email, password) {
-        const { data } = await api.post('/auth/register/', { username, email, password })
+      async register(username, alias, password) {
+        const { data } = await api.post('/auth/register/', { username, alias, password })
         tokens.set(data.access, data.refresh)
         setUser(data.user)
       },

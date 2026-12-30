@@ -51,6 +51,9 @@ class CampaignViewSet(viewsets.ModelViewSet):
             qs = qs.prefetch_related(
                 "character_links__character__race__modifiers", "character_links__character__job__modifiers",
                 "character_links__character__allocations", "character_links__character__user",
+                "character_links__character__race__abilities",
+                "character_links__character__job__abilities",
+                "character_links__character__specialization__abilities",
                 "character_links__character__race", "character_links__character__job",
             )
         return qs

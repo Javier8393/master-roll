@@ -12,7 +12,7 @@ class UserSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = User
-        fields = ("id", "username", "email", "is_master", "is_admin", "has_master_access", "has_admin_access")
+        fields = ("id", "username", "alias", "is_master", "is_admin", "has_master_access", "has_admin_access")
         read_only_fields = fields
 
 
@@ -21,23 +21,18 @@ class RegisterSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = User
-        fields = ("username", "email", "password")
-        # Uniqueness is checked below, ignoring case and with our own messages.
-        extra_kwargs = {"username": {"validators": [UnicodeUsernameValidator()]}, "email": {"validators": []}}
+        fields = ("username", "alias", "password")
+        # Uniqueness is checked below, ignoring case and with our own message.
+        extra_kwargs = {"username": {"validators": [UnicodeUsernameValidator()]}}
 
     def validate_username(self, value):
+        value = User.normalize_username(value)
         if User.objects.filter(username__iexact=value).exists():
             raise serializers.ValidationError("Ya existe una cuenta con ese nombre de usuario.")
         return value
 
-    def validate_email(self, value):
-        value = value.lower()
-        if User.objects.filter(email__iexact=value).exists():
-            raise serializers.ValidationError("Ya existe una cuenta con este email.")
-        return value
-
     def validate(self, attrs):
-        validate_password(attrs["password"], User(username=attrs["username"], email=attrs["email"]))
+        validate_password(attrs["password"], User(username=attrs["username"], alias=attrs["alias"]))
         return attrs
 
     def create(self, validated_data):
@@ -53,8 +48,8 @@ class AdminUserSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = User
-        fields = ("id", "username", "email", "is_master", "is_admin", "is_active", "date_joined")
-        read_only_fields = ("id", "username", "email", "date_joined")
+        fields = ("id", "username", "alias", "is_master", "is_admin", "is_active", "date_joined")
+        read_only_fields = ("id", "username", "alias", "date_joined")
 
     def validate(self, attrs):
         request = self.context["request"]

@@ -50,6 +50,45 @@ test('redirects to the login page and shows the demo accounts', async ({ page })
   expect(errors).toEqual([])
 })
 
+test('registration allows a shared alias and uses the unique username for login', async ({ page }) => {
+  const username = `viajero${Date.now()}`
+  const alias = 'Luna Azul'
+  const password = 'Pass-de-prueba-47'
+  for (const name of [username, `${username}b`]) {
+    await page.goto('/registro')
+    await expect(page.locator('form input')).toHaveCount(3)
+    await page.getByLabel('Nombre de usuario').fill(name)
+    await page.getByLabel('Alias').fill(alias)
+    await page.getByLabel('Contraseña').fill(password)
+    await page.getByRole('button', { name: 'Crear cuenta' }).click()
+    await expect(page.locator('h1')).toHaveText(`Hola, ${alias}`)
+    await page.getByRole('button', { name: 'Salir' }).click()
+    await expect(page).toHaveURL(/\/entrar$/)
+  }
+  await page.getByLabel('Nombre de usuario').fill(username)
+  await page.getByLabel('Contraseña').fill(password)
+  await page.getByRole('button', { name: 'Entrar', exact: true }).click()
+  await expect(page.locator('h1')).toHaveText(`Hola, ${alias}`)
+})
+
+test('role colors follow the active account and reset on logout', async ({ page }) => {
+  const badgeColors = new Set<string>()
+  const buttonColors = new Set<string>()
+  for (const [login, role] of [['Jugadora', 'player'], ['Máster', 'master'], ['Administrador', 'admin']]) {
+    await demoLogin(page, login)
+    await expect(page.locator('[data-role]')).toHaveAttribute('data-role', role)
+    const action = page.getByRole('link', { name: '+ Nuevo personaje' }).first()
+    buttonColors.add(await action.evaluate((el) => getComputedStyle(el).backgroundColor))
+    const badge = page.locator('header .text-role')
+    badgeColors.add(await badge.evaluate((el) => getComputedStyle(el).color))
+    await page.getByRole('button', { name: 'Salir' }).click()
+    await expect(page).toHaveURL(/\/entrar$/)
+    await expect(page.locator('[data-role]')).toHaveCount(0)
+  }
+  expect(badgeColors.size).toBe(3)
+  expect(buttonColors.size).toBe(1)
+})
+
 test('wrong password shows an error', async ({ page }) => {
   await page.goto('/entrar')
   await page.getByLabel('Usuario').fill('jugadora')
@@ -93,7 +132,7 @@ test('player creates a character and joins a campaign', async ({ page }) => {
   await page.getByLabel('Personaje', { exact: true }).selectOption({ label: 'Brisa Albadorada (Nv. 1)' })
   await page.getByRole('button', { name: 'Unirse' }).click()
   await expect(page.getByText('Brisa Albadorada se une a la campaña.')).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Grupo' }).locator('..')).toContainText('Brisa Albadorada')
+  await expect(page.getByRole('region', { name: 'Personajes de la campaña' })).toContainText('Brisa Albadorada')
   expect(errors).toEqual([])
 })
 
@@ -109,12 +148,42 @@ test('player spends level-up points', async ({ page }) => {
   await expect(page.getByText('3 puntos por gastar')).toBeVisible()
 })
 
+test('only the player chooses a mage path and keeps it at the level cap', async ({ page }) => {
+  await demoLogin(page, 'Máster')
+  await page.getByRole('link', { name: /La cripta de Valdren/ }).first().click()
+  const mage = page.getByRole('region', { name: 'Personajes de la campaña' }).getByRole('listitem').filter({ hasText: 'Elandra Vientoalto' })
+  await mage.getByLabel('Cantidad para Elandra Vientoalto').fill('850')
+  await mage.getByRole('button', { name: 'XP' }).click()
+  await expect(mage.getByText('Nv. 5')).toBeVisible()
+  await page.getByRole('button', { name: 'Salir' }).click()
+  await expect(page).toHaveURL(/\/entrar$/)
+  await demoLogin(page, 'Jugadora')
+  await page.getByRole('link', { name: /Elandra Vientoalto/ }).first().click()
+  await expect(page.getByRole('button', { name: /Elegir Mago/ })).toHaveCount(4)
+  page.once('dialog', (dialog) => dialog.accept())
+  await page.getByRole('button', { name: 'Elegir Mago de fuego' }).click()
+  await expect(page.getByRole('status')).toContainText('Mago de fuego')
+  await page.reload()
+  await expect(page.getByText('Misil mágico', { exact: true })).toBeVisible()
+  await expect(page.getByText('Ascuas vivas')).toBeVisible()
+  await expect(page.getByText('Prisión de hielo')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Salir' }).click()
+  await expect(page).toHaveURL(/\/entrar$/)
+  await demoLogin(page, 'Máster')
+  await page.getByRole('link', { name: /La cripta de Valdren/ }).first().click()
+  await mage.getByLabel('Cantidad para Elandra Vientoalto').fill('9999')
+  await mage.getByRole('button', { name: 'XP' }).click()
+  await expect(mage.getByText('Nivel máximo')).toBeVisible()
+  await expect(mage.getByRole('button', { name: 'XP' })).toBeDisabled()
+  await expect(mage).toContainText('Mago de fuego')
+})
+
 test('master damages, heals and levels up a character', async ({ page }) => {
   const errors = watchConsole(page)
   await demoLogin(page, 'Máster')
   await page.getByRole('link', { name: /La cripta de Valdren/ }).first().click()
-  await expect(page.getByText('panel del máster')).toBeVisible()
-  const kael = page.getByRole('region', { name: 'Grupo' }).getByRole('listitem').filter({ hasText: 'Kael Sombrafría' })
+  await expect(page.getByLabel('Mesa de campaña').getByText('master (tú)')).toBeVisible()
+  const kael = page.getByRole('region', { name: 'Personajes de la campaña' }).getByRole('listitem').filter({ hasText: 'Kael Sombrafría' })
   await kael.getByLabel('Cantidad para Kael Sombrafría').fill('500')
   await kael.getByRole('button', { name: 'Daño' }).click()
   await expect(kael.getByText('Inconsciente', { exact: true })).toBeVisible()
@@ -200,15 +269,58 @@ test('logging out with an expired access token revokes the refresh token', async
   expect(res.status()).toBe(401)
 })
 
+test('campaign keeps the master and distinct players visible while reading the log', async ({ page }) => {
+  await demoLogin(page, 'Jugadora')
+  await page.goto('/campanas')
+  const table = page.getByLabel('Mesa de campaña')
+  await expect(table).toHaveCount(0)
+  await page.getByRole('link', { name: /La cripta de Valdren/ }).click()
+  await expect(table.getByText('En campaña')).toBeVisible()
+  await expect(table.getByRole('heading')).toHaveText('La cripta de Valdren')
+  await expect(table.getByText('master', { exact: true })).toBeVisible()
+  await expect(table.getByText('Jugadores (3)')).toBeVisible()
+  await expect(table.getByRole('listitem')).toHaveText(['jugadora (tú)', 'bruno', 'carla'])
+  const characters = page.getByRole('region', { name: 'Personajes de la campaña' })
+  await expect(characters.getByRole('listitem')).toHaveCount(4)
+  await expect(characters.getByText('Jugador · bruno')).toHaveCount(2)
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
+  await expect(table).toBeInViewport({ ratio: 1 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(await page.evaluate(() => innerWidth))
+  await table.getByRole('link', { name: 'Todas las campañas' }).click()
+  await expect(page).toHaveURL(/\/campanas$/)
+  await expect(table).toHaveCount(0)
+})
+
+test('shared aliases stay distinct and admin access does not make the viewer the master', async ({ page }) => {
+  await demoLogin(page, 'Administrador')
+  await page.goto('/campanas')
+  await page.route(/\/api\/v1\/campaigns\/\d+\/$/, async (route) => {
+    const response = await route.fetch()
+    const campaign = await response.json()
+    campaign.master_name = 'Luna'
+    for (const p of campaign.participants) p.owner = 'Luna'
+    await route.fulfill({ response, json: campaign })
+  })
+  await page.getByRole('link', { name: /La cripta de Valdren/ }).click()
+  const table = page.getByLabel('Mesa de campaña')
+  await expect(table.getByText(/^Luna #\d+$/)).toHaveCount(4)
+  expect(new Set(await table.getByText(/^Luna #\d+$/).allTextContents()).size).toBe(4)
+  await expect(table).not.toContainText('(tú)')
+  await expect(page.getByRole('button', { name: 'Editar campaña' })).toBeVisible()
+})
+
 test('a player joins a campaign with two characters in a row', async ({ page }) => {
   await demoLogin(page, 'Jugadora')
   await page.goto('/campanas')
   await page.getByRole('link', { name: /Torneo de Altoroble/ }).click()
-  const party = page.getByRole('heading', { name: 'Grupo' }).locator('..')
+  const party = page.getByRole('region', { name: 'Personajes de la campaña' })
+  const table = page.getByLabel('Mesa de campaña')
+  await expect(table.getByText('Sin jugadores todavía')).toBeVisible()
   await page.getByRole('button', { name: 'Unirse' }).click()
   await expect(page.getByText(/se une a la campaña\./)).toBeVisible()
   await page.getByRole('button', { name: 'Unirse' }).click()
   await expect(party.getByRole('listitem')).toHaveCount(2)
+  await expect(table.getByRole('listitem')).toHaveText(['jugadora (tú)'])
 })
 
 test('admins only get playable, active races in the character wizard', async ({ page }) => {
@@ -237,6 +349,7 @@ test('the master edits a campaign and removes a participant; the owner edits a c
   await expect(page.getByText('1/6 plazas')).toBeVisible()
 
   await page.getByRole('button', { name: 'Salir' }).click()
+  await expect(page).toHaveURL(/\/entrar$/)
   await demoLogin(page, 'Jugadora')
   await page.getByRole('link', { name: /Mira Piesligeros/ }).first().click()
   await page.getByRole('button', { name: 'Editar datos' }).click()
